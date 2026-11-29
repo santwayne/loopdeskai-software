@@ -193,7 +193,10 @@ async function findCandidates(business: Business & { locations: Location[] }, s:
   if (gmb.available(s)) {
     try {
       const reviews = (await gmb.unrepliedReviews(s)).filter((r) => !r.posted_at || now.getTime() - new Date(r.posted_at).getTime() < 30 * DAY).slice(0, 5);
+      // Reviews already sent to the owner on WhatsApp the moment they came in (lib/owner-assistant/reviews.ts).
+      const asked = new Set((await prisma.ownerAsk.findMany({ where: { businessId: business.id, dedupeKey: { in: reviews.map((r) => `gmb:${r.id}`) } }, select: { dedupeKey: true } })).map((a) => a.dedupeKey));
       for (const r of reviews) {
+        if (asked.has(`gmb:${r.id}`)) continue;
         const draft = r.ai_draft_reply || (await gmb.draftReply(s, r.id).catch(() => "")) || "";
         if (!draft) continue;
         out.push({

@@ -45,7 +45,8 @@ export type WaTemplateKey =
   | "reservation_confirm"
   | "manager_welcome"
   | "offer_image"
-  | "offer_video";
+  | "offer_video"
+  | "owner_review_reply";
 
 /** A template whose header is a photo or video (the file link is given at send time). */
 export type WaHeader = "IMAGE" | "VIDEO";
@@ -371,6 +372,18 @@ export const WA_TEMPLATE_DEFS: Def[] = [
     },
   },
   {
+    // Owner's WhatsApp assistant: a new Google review with the AI's reply, waiting for the owner (lib/owner-assistant).
+    key: "owner_review_reply",
+    category: "UTILITY",
+    audience: "owner",
+    vars: ["business name", "stars", "reviewer", "the review", "suggested reply", "ask number"],
+    examples: { en: ["Glow Salon", "5", "Priya", "Loved my hair spa, very relaxing.", "Thank you Priya! So happy you loved the hair spa. See you again soon.", "3"] },
+    bodies: {
+      en: "New {{2}}-star Google review for {{1}} from {{3}}: {{4}} Suggested reply: {{5}} Reply YES {{6}} to post it, CHANGE {{6}} with your changes, or NO {{6}} to skip.",
+      hinglish: "Naya {{2}}-star Google review aaya hai, {{1}} ke liye, {{3}} se: {{4}} AI ka jawab: {{5}} Post karne ke liye HAAN {{6}} likhein, badalna ho to BADLO {{6}} ke baad apni baat, aur chhodna ho to NA {{6}} likhein.",
+    },
+  },
+  {
     // Dashboard → Team: a new manager is told how to add customers from WhatsApp (testing bug 6).
     key: "manager_welcome",
     category: "UTILITY",
@@ -484,12 +497,15 @@ export type MetaBodyComponent = { type: "BODY"; text: string; example: { body_te
 /** example.header_handle is filled in at submit time (Meta wants an uploaded sample file). */
 export type MetaHeaderComponent = { type: "HEADER"; format: WaHeader; example?: { header_handle: string[] } };
 
+/** Quick-reply buttons (tool templates: Wayne Ads alerts / previews). */
+export type MetaButtonsComponent = { type: "BUTTONS"; buttons: { type: "QUICK_REPLY"; text: string }[] };
+
 export type MetaTemplatePayload = {
   name: string;
   language: string;
   category: WaCategory;
-  /** The body is always first; a media header, if any, follows it. */
-  components: [MetaBodyComponent, ...MetaHeaderComponent[]];
+  /** The body is always first; a media header or quick-reply buttons, if any, follow it. */
+  components: [MetaBodyComponent, ...(MetaHeaderComponent | MetaButtonsComponent)[]];
   header?: WaHeader;
 };
 

@@ -90,6 +90,23 @@ export const gmb = {
     const t = await gmbToken();
     return call<GmbReview>(`${gmbBase()}/api/locations/${s.gmbLocationId}/reviews/${reviewId}/reply`, json({ reply_text: text }, t));
   },
+  /** GMB Manager's own AI writes a post's title + body (nothing saved yet). */
+  async generatePost(s: GrowthSettings, p: { postType: "update" | "offer"; prompt: string }) {
+    const t = await gmbToken();
+    const gen = await call<{ title?: string; body?: string }>(`${gmbBase()}/api/locations/${s.gmbLocationId}/posts/generate`, json({ post_type: p.postType, prompt_text: p.prompt }, t));
+    return { title: (gen.title ?? "").trim(), body: (gen.body ?? "").trim() };
+  },
+  /** Save → publish a post the owner already approved, with its poster as the photo. */
+  async publishApproved(s: GrowthSettings, p: { postType: "update" | "offer"; title: string; body: string; imageUrl?: string | null; ctaUrl?: string | null }) {
+    const t = await gmbToken();
+    const base = `${gmbBase()}/api/locations/${s.gmbLocationId}/posts`;
+    const post = await call<{ id: string }>(`${base}?ai_generated=true`, json({
+      post_type: p.postType, title: p.title.slice(0, 58), body: p.body, image_url: p.imageUrl ?? null,
+      cta_type: p.ctaUrl ? "BOOK" : null, cta_url: p.ctaUrl ?? null,
+      ...(p.postType === "offer" ? { event_start: new Date().toISOString(), event_end: new Date(Date.now() + 14 * 86400000).toISOString() } : {}),
+    }, t));
+    return call<{ id: string; status: string; google_post_id?: string }>(`${base}/${post.id}/publish`, json({}, t));
+  },
   /** Generate (GMB Manager's own AI) → save → publish. */
   async publishPost(s: GrowthSettings, p: { postType: "update" | "offer"; prompt: string; ctaUrl?: string | null }) {
     const t = await gmbToken();

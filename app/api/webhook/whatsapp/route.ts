@@ -18,6 +18,7 @@ import { handleRatingReply } from "@/lib/feedback";
 import { handleBirthdayReply } from "@/lib/birthday";
 import { parseReferral, referralLink } from "@/lib/loyalty";
 import { applyReferralOnJoin, ensureReferralCode } from "@/lib/loyalty-db";
+import { handleOwnerMessage, ownerCtxFor } from "@/lib/owner-assistant/assistant";
 
 /** Owner scanned a QR whose code no location has (an old print, or another app's QR). */
 const STRAY_JOIN_TEXT = (code: string) =>
@@ -231,8 +232,22 @@ export async function POST(req: NextRequest) {
             await logEvent({ businessId: business.id, source: "WHATSAPP", level: "ERROR", message: "Staff command failed", meta: { error: err instanceof Error ? err.message : String(err) } });
             return false;
           }))) continue;
+
+          // The owner's WhatsApp assistant (lib/owner-assistant): buttons, an open ad chat with
+          // Wayne Ads Manager, Haan / Badlo / Na, photos; then (after the morning-plan replies)
+          // commands like "is hafte kitne customers aaye?" or "Google post banao".
+          const raw = message as unknown as Record<string, unknown>;
+          const buttonId = message.interactive?.button_reply?.id ?? message.button?.payload ?? null;
+          const caption = (raw.image as { caption?: string } | undefined)?.caption ?? null;
+          const ownerCtx = anyJoin ? null : await ownerCtxFor(location, message.from, text ?? caption, buttonId, raw, isShared ? null : location.id).catch(() => null);
+          const assistantFailed = async (err: unknown) => {
+            await logEvent({ businessId: business.id, source: "WHATSAPP", level: "ERROR", message: "Owner assistant failed", meta: { error: err instanceof Error ? err.message : String(err) } });
+            return false;
+          };
+          if (ownerCtx && (await handleOwnerMessage(ownerCtx, "before-brief").catch(assistantFailed))) continue;
           // The owner answering the daily brief.
           if (text && !anyJoin && (await handleOwnerReply(location, message.from, text).catch(() => false))) continue;
+          if (ownerCtx && (await handleOwnerMessage(ownerCtx, "after-brief").catch(assistantFailed))) continue;
           if (fromOwner && strayJoin) {
             // The owner testing an old / wrong QR: say so instead of passing it to a tool.
             await sendOwnerWhatsApp(business, location, message.from, { text: STRAY_JOIN_TEXT(qrJoin!.code) }).catch(() => false);

@@ -18,9 +18,16 @@ import { lintBody, sanitizeParam } from "@/lib/whatsapp-templates";
  * Parameters match backend/src/services/* in santwayne/sehat-saathi.
  */
 type ToolLang = "en" | "hi" | "pa";
-type ToolDef = { name: string; tool: string; category: "UTILITY"; bodies: Partial<Record<ToolLang, string>>; examples: string[] };
+/** Quick-reply buttons (Wayne Ads alerts / previews); the payload is set at send time. */
+type ToolDef = { name: string; tool: string; category: "UTILITY"; bodies: Partial<Record<ToolLang, string>>; examples: string[]; buttons?: string[] };
 
 export const TOOL_TEMPLATE_DEFS: ToolDef[] = [
+  // Wayne Ads Manager (Nov 2026): the owner's ad chat on the Loopdesk number. English only (Ads
+  // sends language "en"); names fixed by its docs/WHATSAPP_TEMPLATES.md (prefix loopdesk_).
+  { name: "loopdesk_ads_alert", tool: "WAYNE_ADS", category: "UTILITY", examples: ["Cost per lead went up 40% on Weekend 20% off. Pause the ad?"], bodies: { en: "Wayne Ads alert: {{1}} Kya karein? Neeche Haan ya Na dabaiye." }, buttons: ["Haan", "Na"] },
+  { name: "loopdesk_ads_preview", tool: "WAYNE_ADS", category: "UTILITY", examples: ["Weekend 20% off, ₹500 a day, 5 km around Model Town"], bodies: { en: "Aapka naya ad ready hai: {{1}} Launch ke liye Haan dabaiye, badlav ke liye Badlo." }, buttons: ["Haan, launch karo", "Badlo"] },
+  { name: "loopdesk_ads_report", tool: "WAYNE_ADS", category: "UTILITY", examples: ["₹3,500 spent, 14 leads, ₹250 per lead"], bodies: { en: "Weekly report: {{1}} Poori report Wayne Ads app mein dekhein." } },
+  { name: "loopdesk_ads_update", tool: "WAYNE_ADS", category: "UTILITY", examples: ["Your ad is live. Meta review can take about an hour."], bodies: { en: "Wayne Ads update: {{1}} Koi sawaal ho toh yahin reply karein." } },
   {
     name: "sehat_patient_welcome", tool: "SEHAT_SAATHI", category: "UTILITY", examples: ["Mandeep", "Soni Dental Hospital"],
     bodies: {
@@ -158,7 +165,10 @@ export function toolMetaTemplates(): Array<MetaTemplatePayload & { key: string; 
       const text = d.bodies[lang]!;
       out.push({
         key: `${d.tool.toLowerCase()}:${d.name}`, lang, name: d.name, language: lang, category: d.category,
-        components: [{ type: "BODY", text, example: { body_text: [d.examples.slice(0, varCount(text)).map((v) => sanitizeParam(v))] } }],
+        components: [
+          { type: "BODY" as const, text, example: { body_text: [d.examples.slice(0, varCount(text)).map((v) => sanitizeParam(v))] } },
+          ...(d.buttons?.length ? [{ type: "BUTTONS" as const, buttons: d.buttons.map((b) => ({ type: "QUICK_REPLY" as const, text: b })) }] : []),
+        ],
       });
     }
   }

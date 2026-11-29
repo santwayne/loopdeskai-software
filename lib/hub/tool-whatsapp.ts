@@ -32,8 +32,27 @@ import { sharedSender, whatsappSenderFor, windowOpen, type WaSender } from "@/li
  */
 
 /** Tools that may send WhatsApp through the hub. */
-export const WA_TOOLS: Partial<Record<string, Tool>> = { loyvexa: "LOYVEXA", "sehat-saathi": "SEHAT_SAATHI" };
-const TOOL_ISSUER: Partial<Record<Tool, string>> = { LOYVEXA: "loyvexa", SEHAT_SAATHI: "sehat-saathi" };
+export const WA_TOOLS: Partial<Record<string, Tool>> = { loyvexa: "LOYVEXA", "sehat-saathi": "SEHAT_SAATHI", "wayne-ads": "WAYNE_ADS" };
+const TOOL_ISSUER: Partial<Record<Tool, string>> = { LOYVEXA: "loyvexa", SEHAT_SAATHI: "sehat-saathi", WAYNE_ADS: "wayne-ads" };
+
+/**
+ * Wayne Ads Manager (Nov 2026) talks only to the business OWNER (ad questions,
+ * previews with Haan / Badlo buttons, alerts, reports), never to customers:
+ *  - it may only send to the owner's own numbers (ownerPhones),
+ *  - the STOP list and the monthly customer-message allowance don't apply,
+ *  - free text and buttons only inside the owner's 24-hour window (409
+ *    OUTSIDE_WINDOW, metaCode 131047 → Ads sends its approved template),
+ *  - its replies don't go through inboundTool / toolRouteForOwner: the owner's
+ *    WhatsApp assistant decides (lib/owner-assistant/router.ts): Ads' buttons
+ *    ("draft:…", "alert:…") and typed answers while an ad chat is open.
+ * Each send says whether the ad chat is open ({ conversation }), which keeps
+ * OwnerChat.adsUntil up to date.
+ */
+export const OWNER_ONLY_TOOLS: Tool[] = ["WAYNE_ADS"];
+/** Tools whose people are customers / dealers / patients (inbound routing by contact). */
+export const contactTools = (tools: Tool[]) => tools.filter((t) => !OWNER_ONLY_TOOLS.includes(t));
+/** How long an open ad chat keeps the owner's typed messages with Ads Manager. */
+export const ADS_CHAT_MS = 2 * 60 * 60 * 1000;
 
 /**
  * Sehat Saathi (hospital package) differs from Loyvexa in three ways:
@@ -47,7 +66,7 @@ const TOOL_ISSUER: Partial<Record<Tool, string>> = { LOYVEXA: "loyvexa", SEHAT_S
  *    (purpose "whatsapp-media"), only for media the hub forwarded to it.
  * It may also send a WhatsApp catalog button (pharmacy refills).
  */
-const RAW_INBOUND: Tool[] = ["SEHAT_SAATHI"];
+const RAW_INBOUND: Tool[] = ["SEHAT_SAATHI", "WAYNE_ADS"];
 export const DEFAULT_INBOUND_TOOL: Tool = "SEHAT_SAATHI";
 const MEDIA_TYPES = ["image", "audio", "document", "video", "sticker"];
 
@@ -63,7 +82,7 @@ export const waDigits = (s: string) => String(s ?? "").replace(/\D/g, "");
  * Checks the payload a tool asks us to send. Only plain text and approved
  * templates; nothing that could address someone else or change the sender.
  */
-export function checkToolMessage(body: unknown): { to: string; message: Record<string, unknown>; kind: "text" | "template" | "interactive"; templateName: string | null } {
+export function checkToolMessage(body: unknown, tool?: Tool): { to: string; message: Record<string, unknown>; kind: "text" | "template" | "interactive"; templateName: string | null } {
   const b = (body ?? {}) as { to?: unknown; message?: Record<string, unknown> };
   const to = waDigits(String(b.to ?? ""));
   if (to.length < 10 || to.length > 15) throw new ToolWaError(400, "BAD_NUMBER", "to must be a mobile number with country code");
@@ -80,6 +99,25 @@ export function checkToolMessage(body: unknown): { to: string; message: Record<s
     const code = typeof t.language?.code === "string" ? t.language.code : "en";
     const components = Array.isArray(t.components) ? t.components : [];
     return { to, kind: "template", templateName: t.name, message: { type: "template", template: { name: t.name, language: { code }, components } } };
+  }
+  // Reply buttons (Wayne Ads: "Haan, launch karo" / "Badlo"), to the owner only. Up to 3
+  // buttons that just send their id back; an optional https photo on top. No links.
+  if (m.type === "interactive" && tool && OWNER_ONLY_TOOLS.includes(tool) && (m.interactive as { type?: unknown } | undefined)?.type === "button") {
+    const i = m.interactive as { body?: { text?: unknown }; header?: { type?: unknown; image?: { link?: unknown } }; action?: { buttons?: unknown } };
+    const text = i.body?.text;
+    const buttons = Array.isArray(i.action?.buttons) ? i.action!.buttons as { type?: unknown; reply?: { id?: unknown; title?: unknown } }[] : [];
+    if (typeof text !== "string" || !text.trim() || !buttons.length || buttons.length > 3) throw new ToolWaError(400, "BAD_MESSAGE", "button message needs body.text and 1-3 buttons");
+    const clean = buttons.map((b) => {
+      const id = b.reply?.id, title = b.reply?.title;
+      if (b.type !== "reply" || typeof id !== "string" || !/^[\w:.-]{1,200}$/.test(id) || typeof title !== "string" || !title.trim()) throw new ToolWaError(400, "BAD_MESSAGE", "buttons must be reply buttons with an id and a title");
+      return { type: "reply", reply: { id, title: title.slice(0, 20) } };
+    });
+    const link = i.header?.type === "image" ? i.header.image?.link : undefined;
+    if (link !== undefined && (typeof link !== "string" || !/^https:\/\//.test(link))) throw new ToolWaError(400, "BAD_MESSAGE", "header image must be an https link");
+    return {
+      to, kind: "interactive", templateName: null,
+      message: { type: "interactive", interactive: { type: "button", ...(link ? { header: { type: "image", image: { link } } } : {}), body: { text: text.slice(0, 1024) }, action: { buttons: clean } } },
+    };
   }
   // WhatsApp catalog button (Sehat Saathi pharmacy refills). Only the catalog
   // message shape: no buttons that could open other links or act for the business.
@@ -165,9 +203,10 @@ export function replySender(
 
 /** Send for a tool. Returns Meta's message id. */
 export async function sendForTool(tool: Tool, businessId: string, body: unknown): Promise<{ messageId: string }> {
-  const msg = checkToolMessage(body);
+  const msg = checkToolMessage(body, tool);
   const picked = await senderForTool(businessId, tool);
   const { business } = picked;
+  if (OWNER_ONLY_TOOLS.includes(tool)) return sendOwnerForTool(tool, picked, msg, body);
   // Bug report 27 Nov 2026 #5: a reply must leave from the number the person
   // wrote to. Replying to a dealer who wrote to the shared number from the
   // business's own number (or the other way round) is, for Meta, a first
@@ -201,13 +240,58 @@ export async function sendForTool(tool: Tool, businessId: string, body: unknown)
   return { messageId: r.id };
 }
 
+/** Pure (tested): may an owner-only tool send this to this number right now? */
+export function ownerSendCheck(p: { to: string; ownerDigits: string[]; kind: "text" | "template" | "interactive"; lastInboundAt: Date | null; now?: Date }) {
+  if (!p.ownerDigits.includes(p.to)) return new ToolWaError(403, "NOT_OWNER", "This tool may only message the business owner");
+  if (p.kind !== "template" && !windowOpen(p.lastInboundAt, p.now ?? new Date())) {
+    return new ToolWaError(409, "OUTSIDE_WINDOW", "The owner has not written in the last 24 hours; send an approved template", 131047);
+  }
+  return null;
+}
+
+async function sendOwnerForTool(
+  tool: Tool,
+  picked: { business: Business & { locations: Location[] }; location: Location; sender: WaSender },
+  msg: ReturnType<typeof checkToolMessage>, body: unknown,
+): Promise<{ messageId: string }> {
+  const { business } = picked;
+  const { ownerPhones } = await import("@/lib/offers");
+  const ownerDigits = (await ownerPhones(business)).map(waDigits);
+  const chat = await prisma.ownerChat.findUnique({ where: { businessId: business.id } });
+  const refused = ownerSendCheck({ to: msg.to, ownerDigits, kind: msg.kind, lastInboundAt: chat?.lastInboundAt ?? null });
+  if (refused) throw refused;
+  // Reply from the number the owner writes to (their chat's number), else the business's usual one.
+  const contact = await prisma.hubWaContact.findUnique({ where: { businessId_tool_phone: { businessId: business.id, tool, phone: msg.to } } });
+  const { location, sender } = replySender(picked, contact);
+  const r = await graphSend(sender, msg.to, msg.message);
+  if (!r.ok || !r.id) {
+    await logEvent({ businessId: business.id, source: "WHATSAPP", level: "WARN", message: `${tool} WhatsApp to the owner not sent`, meta: { error: r.error, code: r.code } });
+    throw new ToolWaError(502, "WHATSAPP_FAILED", r.error ?? "WhatsApp send failed", r.code);
+  }
+  const now = new Date();
+  await prisma.usageEvent.create({ data: { businessId: business.id, type: "WHATSAPP_SENT" } });
+  await prisma.hubWaContact.upsert({
+    where: { businessId_tool_phone: { businessId: business.id, tool, phone: msg.to } },
+    create: { businessId: business.id, tool, phone: msg.to, locationId: sender.shared ? null : location.id, lastOutboundAt: now },
+    update: { lastOutboundAt: now, locationId: sender.shared ? null : location.id },
+  });
+  await prisma.hubWaMessage.create({ data: { providerSid: r.id, businessId: business.id, tool } }).catch(() => {});
+  // Is the owner in the middle of an ad chat? Then their next typed answer goes to Ads Manager.
+  const conversation = (body as { conversation?: unknown } | null)?.conversation;
+  if (conversation === "open" || conversation === "closed") {
+    const adsUntil = conversation === "open" ? new Date(now.getTime() + ADS_CHAT_MS) : null;
+    await prisma.ownerChat.upsert({ where: { businessId: business.id }, create: { businessId: business.id, phone: msg.to, adsUntil }, update: { adsUntil } });
+  }
+  return { messageId: r.id };
+}
+
 /**
  * Shared number: the tool contact that last heard from a business (any business
  * on the shared number), or null. Used next to Regulars' own "last outbound".
  */
 export async function latestSharedToolContact(phone: string) {
   return prisma.hubWaContact.findFirst({
-    where: { phone: waDigits(phone), locationId: null, lastOutboundAt: { not: null } },
+    where: { phone: waDigits(phone), locationId: null, lastOutboundAt: { not: null }, tool: { notIn: OWNER_ONLY_TOOLS } },
     orderBy: { lastOutboundAt: "desc" },
   });
 }
@@ -284,6 +368,7 @@ export async function inboundTool(businessId: string, phone: string, tools: Tool
   const digits = waDigits(phone);
   // Only tools that are live in this business's bundle: a lapsed or removed
   // Loyvexa must not keep taking the business's customers' messages.
+  tools = contactTools(tools);
   const c = await prisma.hubWaContact.findFirst({ where: { businessId, phone: digits, tool: { in: tools } }, orderBy: { lastOutboundAt: "desc" } });
   if (!c) {
     // Hospital package: a stranger writing to the hospital is a (new) patient.
@@ -311,6 +396,7 @@ export async function inboundTool(businessId: string, phone: string, tools: Tool
  */
 export async function toolRouteForOwner(businessId: string, phone: string, tools: Tool[]): Promise<{ tool: Tool; businessId: string } | null> {
   const digits = waDigits(phone);
+  tools = contactTools(tools);
   const same = tools.length
     ? await prisma.hubWaContact.findFirst({ where: { businessId, phone: digits, tool: { in: tools } }, orderBy: { lastOutboundAt: "desc" } })
     : null;

@@ -190,6 +190,9 @@ model Business {
   managers       User[]  @relation("BusinessManagers")
   offers         Offer[]
   offerMedia     OfferMedia[]
+  ownerAsks      OwnerAsk[]
+  ownerChat      OwnerChat?
+  posters        Poster[]
 
   @@index([ownerId])
   @@index([customBundleId])
@@ -1032,3 +1035,81 @@ model Reservation {
 
   @@index([businessId, at])
 }
+
+// ---------------------------------------------------------------------------
+// Owner's WhatsApp assistant (Nov 2026): the owner runs the business from
+// WhatsApp. They ask ("is hafte kitne customers aaye?", "20% off ka offer
+// banao", "Google post banao poster ke saath", "iska ad banao") and every
+// action that reaches customers, Google or Facebook waits for their "Haan".
+// New Google reviews come to them with an AI reply to approve. lib/owner-assistant/.
+// ---------------------------------------------------------------------------
+
+/// Something waiting for the owner's Haan / Badlo / Na on WhatsApp.
+model OwnerAsk {
+  id         String    @id @default(cuid())
+  businessId String
+  business   Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  /// Short number the owner can type back ("haan 3"). Unique per business.
+  no         Int
+  /// Kind: REVIEW_REPLY | GOOGLE_POST | OFFER
+  kind       String
+  /// Status: PENDING | DONE | REJECTED | EXPIRED | FAILED
+  status     String    @default("PENDING")
+  /// One ask per thing (gmb:<reviewId> for a review), so a review is never asked twice.
+  dedupeKey  String?
+  /// JSON: what will be done on Haan (the reply text, the post, the offer…).
+  payload    String
+  /// Plain-words outcome after it ran ("Posted on Google", "Sent to 124 customers").
+  result     String?
+  createdAt  DateTime  @default(now())
+  decidedAt  DateTime?
+  expiresAt  DateTime
+
+  @@unique([businessId, no])
+  @@unique([businessId, dedupeKey])
+  @@index([businessId, status, createdAt])
+}
+
+/// The owner's chat state on the business number.
+model OwnerChat {
+  businessId     String    @id
+  business       Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  /// Digits with country code, the number the owner writes from.
+  phone          String?
+  /// Last time the owner wrote (WhatsApp's 24-hour window for free text and buttons).
+  lastInboundAt  DateTime?
+  /// While set and in the future, the owner is in an ad chat with Wayne Ads
+  /// Manager: their typed answers go there (lib/owner-assistant/router.ts).
+  adsUntil       DateTime?
+  /// The owner pressed "Badlo" on this ask: their next message is the change.
+  editingAskId   String?
+  /// Last Google post / poster ask, for "iska ad banao".
+  lastPostAskId  String?
+  /// A photo the owner just sent (OfferMedia id), used for the next post / poster.
+  lastPhotoId    String?
+  lastPhotoAt    DateTime?
+  updatedAt      DateTime  @updatedAt
+}
+
+/// A poster the AI designed (served as a PNG at /api/media/posters/<id>.png,
+/// public so Google and Facebook can fetch it). The words are the AI's,
+/// approved by the owner; the photo (optional) is the owner's own.
+model Poster {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  headline   String
+  subline    String   @default("")
+  /// Big badge, e.g. "20% OFF". Empty = none.
+  badge      String   @default("")
+  /// Footer line, e.g. the address or "Book on WhatsApp".
+  footer     String   @default("")
+  /// Theme: SUNSET | OCEAN | FOREST | NIGHT | ROSE
+  theme      String   @default("SUNSET")
+  /// The owner's photo behind the words (OfferMedia id), optional.
+  photoId    String?
+  createdAt  DateTime @default(now())
+
+  @@index([businessId, createdAt])
+}
+
