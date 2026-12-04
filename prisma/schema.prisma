@@ -170,6 +170,43 @@ model Business {
   /// Free items / bonus points go out without asking the owner.
   approvalAutoFreebie Boolean @default(false)
 
+  // ── Loopdesk Delivery (add-on, Dec 2026) ───────────────────────────────
+  // Restaurants deliver their own orders with a third-party rider (Porter,
+  // Shiprocket Quick…) instead of depending on Zomato/Swiggy. Prepaid only,
+  // never cash on delivery. See lib/delivery/ and docs/DELIVERY.md.
+  /// Sold on top of the plan; switched on by a super admin (Admin → Businesses).
+  deliveryAddon        Boolean @default(false)
+  /// The owner's own switch (Dashboard → Delivery → Settings).
+  deliveryEnabled      Boolean @default(false)
+  /// Orders below this (₹, items only) can't be delivered.
+  deliveryMinOrder     Int     @default(300)
+  /// Items total at or above this (₹) → free delivery for the customer. Null = never free.
+  deliveryFreeAbove    Int?
+  /// FeeMode: ACTUAL (customer pays the partner's quote) | FLAT (a fixed fee below).
+  deliveryFeeMode      String  @default("ACTUAL")
+  deliveryFlatFee      Int     @default(40)
+  /// Provider: MOCK | PORTER | SHIPROCKET. MOCK books no real rider (for demos and tests).
+  deliveryProvider     String  @default("MOCK")
+  /// The restaurant's own partner account (its wallet pays the rider).
+  deliveryApiKey       String?
+  /// Shiprocket: API user email (deliveryApiKey holds its password).
+  deliveryApiUser      String?
+  /// The partner account's mobile (Porter's quote API needs a customer mobile).
+  deliveryAccountPhone String?
+  /// Use the partner's test server (Porter UAT).
+  deliveryTestMode     Boolean @default(true)
+  /// Secret in the partner's status-webhook URL: /api/webhook/delivery/<provider>/<token>.
+  deliveryWebhookToken String? @unique
+  /// Book the rider the moment payment arrives (off = staff press "Book rider" when food is nearly ready).
+  deliveryAutoBook     Boolean @default(false)
+  /// UPI ID shown to the customer when there's no Razorpay (staff then confirm by hand).
+  payUpiId             String?
+  // The restaurant's OWN Razorpay account for customer payment links, so the
+  // money goes straight to the restaurant. Without it staff confirm UPI by hand.
+  payRazorpayKeyId         String?
+  payRazorpayKeySecret     String?
+  payRazorpayWebhookSecret String?
+
   createdAt DateTime @default(now())
 
   locations      Location[]
@@ -193,6 +230,7 @@ model Business {
   ownerAsks      OwnerAsk[]
   ownerChat      OwnerChat?
   posters        Poster[]
+  deliveryOrders DeliveryOrder[]
 
   @@index([ownerId])
   @@index([customBundleId])
@@ -258,6 +296,15 @@ model Location {
   /// The location's own WhatsApp number as people dial it (read once from
   /// Meta for the QR link). Null on the shared number.
   whatsappDisplayNumber String?
+
+  // Loopdesk Delivery: where the rider picks up from (this outlet).
+  pickupLat     Float?
+  pickupLng     Float?
+  pickupPincode String?
+  pickupCity    String?
+  pickupState   String?
+  /// The outlet's phone the rider calls at pickup (digits with country code).
+  pickupPhone   String?
 
   createdAt DateTime @default(now())
 
@@ -1113,3 +1160,78 @@ model Poster {
   @@index([businessId, createdAt])
 }
 
+
+// ---------------------------------------------------------------------------
+// Loopdesk Delivery (Dec 2026): a restaurant's own delivery order, paid
+// online first, then a third-party rider is booked. lib/delivery/.
+// Money is kept in paise.
+// ---------------------------------------------------------------------------
+model DeliveryOrder {
+  id           String   @id @default(cuid())
+  businessId   String
+  business     Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  locationId   String
+  customerId   String
+  /// Short order number per business ("#12"), shown to staff and the customer.
+  no           Int
+  customerName  String?
+  customerPhone String
+  /// What they ordered, as typed ("2 paneer tikka, 1 dal makhani").
+  items        String
+  itemsPaise   Int
+  /// What the customer pays for delivery (0 when free).
+  feePaise     Int      @default(0)
+  /// The partner's quote when the order was made (what the restaurant pays the rider).
+  quotedPaise  Int?
+  totalPaise   Int
+  etaMinutes   Int?
+  dropAddress  String
+  dropLat      Float
+  dropLng      Float
+  dropPincode  String?
+  notes        String?
+  /// Status: AWAITING_PAYMENT | PAID | SEARCHING_RIDER | RIDER_ASSIGNED |
+  /// PICKED_UP | DELIVERED | CANCELLED | FAILED. lib/delivery/rules.ts
+  status       String   @default("AWAITING_PAYMENT")
+  /// PayMode: LINK (Razorpay payment link) | MANUAL (staff confirm UPI received)
+  payMode      String   @default("MANUAL")
+  payLinkId    String?  @unique
+  payLinkUrl   String?
+  paidAt       DateTime?
+  /// Who confirmed a MANUAL payment (user id).
+  paidMarkedBy String?
+  /// Provider: MOCK | PORTER | SHIPROCKET (copied from the business at booking).
+  provider        String?
+  providerOrderId String?
+  trackingUrl     String?
+  riderName       String?
+  riderPhone      String?
+  bookedAt        DateTime?
+  deliveredAt     DateTime?
+  /// Plain-words reason for FAILED / CANCELLED.
+  failReason      String?
+  /// Source: DASHBOARD | API
+  source          String   @default("DASHBOARD")
+  /// The API caller's own order id, so a retried POST doesn't make two orders.
+  externalId      String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  events          DeliveryEvent[]
+
+  @@unique([businessId, no])
+  @@unique([businessId, externalId])
+  @@unique([provider, providerOrderId])
+  @@index([businessId, status, createdAt])
+}
+
+/// One step in a delivery order's life (shown as its timeline).
+model DeliveryEvent {
+  id      String        @id @default(cuid())
+  orderId String
+  order   DeliveryOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status  String
+  note    String?
+  at      DateTime      @default(now())
+
+  @@index([orderId, at])
+}

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withoutDeliverySecrets } from "@/lib/delivery/view";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireSuperAdmin } from "@/lib/admin";
@@ -24,6 +25,8 @@ const updateSchema = z.object({
   smsOverageRateCad: z.number().min(0).max(1).optional(),
   // Instagram DMs → booking add-on (sold on top of the plan).
   instagramAddon: z.boolean().optional(),
+  // Loopdesk Delivery add-on (own delivery with Porter / Shiprocket riders).
+  deliveryAddon: z.boolean().optional(),
 });
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
@@ -58,5 +61,5 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     await provisionBusiness(business.id).catch(() => []);
   }
 
-  return NextResponse.json({ business: updated });
+  return NextResponse.json({ business: withoutDeliverySecrets(updated) });
 }

@@ -46,7 +46,10 @@ export type WaTemplateKey =
   | "manager_welcome"
   | "offer_image"
   | "offer_video"
-  | "owner_review_reply";
+  | "owner_review_reply"
+  | "delivery_payment"
+  | "delivery_update"
+  | "owner_delivery_alert";
 
 /** A template whose header is a photo or video (the file link is given at send time). */
 export type WaHeader = "IMAGE" | "VIDEO";
@@ -393,6 +396,57 @@ export const WA_TEMPLATE_DEFS: Def[] = [
     bodies: {
       en: "Hi {{1}}, you have been added as a manager of {{2}}. To add a customer, send on this chat: add, then the name and mobile, for example add Priya 9876543210. Dashboard login: {{3}} Reply here if you need help.",
       hinglish: "Namaste {{1}}, aapko {{2}} ka manager banaya gaya hai. Customer jodne ke liye is chat pe add ke baad naam aur mobile bhejein, jaise add Priya 9876543210. Dashboard login: {{3}} Madad chahiye to yahin reply karein.",
+    },
+  },
+  // ── Loopdesk Delivery (Dec 2026, lib/delivery/) ───────────────────────
+  {
+    // Prepaid only: the order goes to the kitchen once this link is paid.
+    key: "delivery_payment",
+    category: "UTILITY",
+    audience: "customer",
+    vars: ["customer first name", "business name", "order number", "amount with delivery", "payment link"],
+    examples: {
+      en: ["Priya", "Tigers Kitchen", "12", "Rs 640 (food Rs 600 + delivery Rs 40)", "https://rzp.io/l/abc123"],
+      hinglish: ["Priya", "Tigers Kitchen", "12", "Rs 640 (khana Rs 600 + delivery Rs 40)", "https://rzp.io/l/abc123"],
+      hi: ["प्रिया", "Tigers Kitchen", "12", "Rs 640 (खाना Rs 600 + डिलीवरी Rs 40)", "https://rzp.io/l/abc123"],
+      pa: ["ਪ੍ਰਿਆ", "Tigers Kitchen", "12", "Rs 640 (ਖਾਣਾ Rs 600 + ਡਿਲੀਵਰੀ Rs 40)", "https://rzp.io/l/abc123"],
+    },
+    bodies: {
+      en: "Hi {{1}}, thank you for your delivery order with {{2}}. Order #{{3}}, total {{4}}. Please pay here to confirm: {{5}} Your order goes to the kitchen once the payment is done.",
+      hinglish: "Namaste {{1}}, {{2}} se delivery order ke liye shukriya. Order #{{3}}, total {{4}}. Order confirm karne ke liye yahan payment karein: {{5}} Payment hote hi order kitchen mein chala jaayega.",
+      hi: "नमस्ते {{1}}, {{2}} से डिलीवरी ऑर्डर के लिए धन्यवाद। ऑर्डर #{{3}}, कुल {{4}}। ऑर्डर पक्का करने के लिए यहाँ पेमेंट करें: {{5}} पेमेंट होते ही ऑर्डर किचन में चला जाएगा।",
+      pa: "ਸਤ ਸ੍ਰੀ ਅਕਾਲ {{1}}, {{2}} ਤੋਂ ਡਿਲੀਵਰੀ ਆਰਡਰ ਲਈ ਧੰਨਵਾਦ। ਆਰਡਰ #{{3}}, ਕੁੱਲ {{4}}। ਆਰਡਰ ਪੱਕਾ ਕਰਨ ਲਈ ਇੱਥੇ ਪੇਮੈਂਟ ਕਰੋ: {{5}} ਪੇਮੈਂਟ ਹੁੰਦੇ ਹੀ ਆਰਡਰ ਕਿਚਨ ਵਿੱਚ ਚਲਾ ਜਾਵੇਗਾ।",
+    },
+  },
+  {
+    // Rider assigned / on the way / delivered / cancelled.
+    key: "delivery_update",
+    category: "UTILITY",
+    audience: "customer",
+    vars: ["customer first name", "business name", "order number", "what happened (rider, tracking link)"],
+    examples: {
+      en: ["Priya", "Tigers Kitchen", "12", "Your order is on the way with Ramesh (+91 98765 43210). Track: https://porter.in/track/abc"],
+      hinglish: ["Priya", "Tigers Kitchen", "12", "Aapka order raste mein hai, rider Ramesh (+91 98765 43210). Track karein: https://porter.in/track/abc"],
+      hi: ["प्रिया", "Tigers Kitchen", "12", "आपका ऑर्डर रास्ते में है, राइडर रमेश (+91 98765 43210)। ट्रैक करें: https://porter.in/track/abc"],
+      pa: ["ਪ੍ਰਿਆ", "Tigers Kitchen", "12", "ਤੁਹਾਡਾ ਆਰਡਰ ਰਸਤੇ ਵਿੱਚ ਹੈ, ਰਾਈਡਰ ਰਮੇਸ਼ (+91 98765 43210)। ਟ੍ਰੈਕ ਕਰੋ: https://porter.in/track/abc"],
+    },
+    bodies: {
+      en: "Hi {{1}}, an update on your {{2}} order #{{3}}: {{4}} Reply here if you need anything.",
+      hinglish: "Namaste {{1}}, aapke {{2}} order #{{3}} ki update: {{4}} Kuch chahiye toh yahin reply karein.",
+      hi: "नमस्ते {{1}}, आपके {{2}} ऑर्डर #{{3}} की अपडेट: {{4}} कुछ चाहिए तो यहीं जवाब दें।",
+      pa: "ਸਤ ਸ੍ਰੀ ਅਕਾਲ {{1}}, ਤੁਹਾਡੇ {{2}} ਆਰਡਰ #{{3}} ਦੀ ਅਪਡੇਟ: {{4}} ਕੁਝ ਚਾਹੀਦਾ ਹੋਵੇ ਤਾਂ ਇੱਥੇ ਜਵਾਬ ਦਿਓ।",
+    },
+  },
+  {
+    // A rider couldn't be booked / the partner cancelled: the owner must act.
+    key: "owner_delivery_alert",
+    category: "UTILITY",
+    audience: "owner",
+    vars: ["business name", "order number", "what went wrong"],
+    examples: { en: ["Tigers Kitchen", "12", "Porter found no rider nearby. The customer has paid Rs 640."] },
+    bodies: {
+      en: "Delivery alert for {{1}}, order #{{2}}: {{3}} Open Loopdesk AI → Delivery to book again or cancel and refund.",
+      hinglish: "Delivery alert, {{1}}, order #{{2}}: {{3}} Dobara book karne ya cancel karke refund karne ke liye Loopdesk AI → Delivery kholein.",
     },
   },
 ];
