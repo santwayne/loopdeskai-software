@@ -28,6 +28,9 @@ export const TOOL_TEMPLATE_DEFS: ToolDef[] = [
   { name: "loopdesk_ads_preview", tool: "WAYNE_ADS", category: "UTILITY", examples: ["Weekend 20% off, ₹500 a day, 5 km around Model Town"], bodies: { en: "Aapka naya ad ready hai: {{1}} Launch ke liye Haan dabaiye, badlav ke liye Badlo." }, buttons: ["Haan, launch karo", "Badlo"] },
   { name: "loopdesk_ads_report", tool: "WAYNE_ADS", category: "UTILITY", examples: ["₹3,500 spent, 14 leads, ₹250 per lead"], bodies: { en: "Weekly report: {{1}} Poori report Wayne Ads app mein dekhein." } },
   { name: "loopdesk_ads_update", tool: "WAYNE_ADS", category: "UTILITY", examples: ["Your ad is live. Meta review can take about an hour."], bodies: { en: "Wayne Ads update: {{1}} Koi sawaal ho toh yahin reply karein." } },
+  // AR Showroom (Dec 2026, Wayneesolutions/3d-ar-vr ar-showroom-backend/src/services/hub.service.js):
+  // new call-back request, to the owner when they haven't written in 24 hours. English only.
+  { name: "loopdesk_ar_lead", tool: "AR_SHOWROOM", category: "UTILITY", examples: ["Anita (+919988776655) · Tufted Armchair · saw it in AR"], bodies: { en: "Naya AR Showroom lead: {{1}} Jaldi call karein. Saare leads AR Showroom panel mein hain." } },
   {
     name: "sehat_patient_welcome", tool: "SEHAT_SAATHI", category: "UTILITY", examples: ["Mandeep", "Soni Dental Hospital"],
     bodies: {

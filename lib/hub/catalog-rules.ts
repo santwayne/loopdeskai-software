@@ -33,6 +33,7 @@ export const BUILT_IN_PRODUCTS: CatalogProduct[] = [
   { key: "loyvexa", name: "Loyvexa", description: "Dealer and channel loyalty: points, schemes, rewards", url: null, connect: "AUTO", hubTool: "LOYVEXA", sortOrder: 70 },
   { key: "sehat-saathi", name: "Sehat Saathi", description: "Hospitals & clinics: WhatsApp patient follow-up, check-ins, urgent flags", url: null, connect: "AUTO", hubTool: "SEHAT_SAATHI", sortOrder: 80 },
   { key: "wayne-ads", name: "Wayne Ads Manager", description: "Facebook & Instagram ads: campaign wizard, leads, WhatsApp alerts", url: null, connect: "AUTO", hubTool: "WAYNE_ADS", sortOrder: 90 },
+  { key: "ar-showroom", name: "AR Showroom", description: "Furniture, tiles & home goods in 3D and AR at true size, call-back leads", url: null, connect: "AUTO", hubTool: "AR_SHOWROOM", sortOrder: 100 },
 ];
 
 /**

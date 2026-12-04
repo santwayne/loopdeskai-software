@@ -32,8 +32,8 @@ import { sharedSender, whatsappSenderFor, windowOpen, type WaSender } from "@/li
  */
 
 /** Tools that may send WhatsApp through the hub. */
-export const WA_TOOLS: Partial<Record<string, Tool>> = { loyvexa: "LOYVEXA", "sehat-saathi": "SEHAT_SAATHI", "wayne-ads": "WAYNE_ADS" };
-const TOOL_ISSUER: Partial<Record<Tool, string>> = { LOYVEXA: "loyvexa", SEHAT_SAATHI: "sehat-saathi", WAYNE_ADS: "wayne-ads" };
+export const WA_TOOLS: Partial<Record<string, Tool>> = { loyvexa: "LOYVEXA", "sehat-saathi": "SEHAT_SAATHI", "wayne-ads": "WAYNE_ADS", "ar-showroom": "AR_SHOWROOM" };
+const TOOL_ISSUER: Partial<Record<Tool, string>> = { LOYVEXA: "loyvexa", SEHAT_SAATHI: "sehat-saathi", WAYNE_ADS: "wayne-ads", AR_SHOWROOM: "ar-showroom" };
 
 /**
  * Wayne Ads Manager (Nov 2026) talks only to the business OWNER (ad questions,
@@ -48,7 +48,10 @@ const TOOL_ISSUER: Partial<Record<Tool, string>> = { LOYVEXA: "loyvexa", SEHAT_S
  * Each send says whether the ad chat is open ({ conversation }), which keeps
  * OwnerChat.adsUntil up to date.
  */
-export const OWNER_ONLY_TOOLS: Tool[] = ["WAYNE_ADS"];
+// AR Showroom (Dec 2026) is owner-only too: it only sends the owner a "new lead" alert
+// (text inside the 24-hour window, else the loopdesk_ar_lead template). It never
+// messages the customer who left the lead; the owner calls / WhatsApps them himself.
+export const OWNER_ONLY_TOOLS: Tool[] = ["WAYNE_ADS", "AR_SHOWROOM"];
 /** Tools whose people are customers / dealers / patients (inbound routing by contact). */
 export const contactTools = (tools: Tool[]) => tools.filter((t) => !OWNER_ONLY_TOOLS.includes(t));
 /** How long an open ad chat keeps the owner's typed messages with Ads Manager. */
