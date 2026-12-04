@@ -1,4 +1,5 @@
 import { getOwnerBusinessOrRedirect } from "@/lib/session";
+import { withoutDeliverySecrets } from "@/lib/delivery/view";
 import { prisma } from "@/lib/prisma";
 import { LocationsManager } from "@/components/locations-manager";
 import { FrontDeskSettings } from "@/components/front-desk-settings";
@@ -42,7 +43,8 @@ export default async function SettingsPage() {
         senderNames={rows.filter((l) => l.smsSenderName && l.smsSenderName.trim() !== business.name).map((l) => ({ location: l.name, sender: l.smsSenderName!.trim() }))}
       />
       <LocationsManager locations={locations} sharedNumber={sharedNumber} instagram={instagramAllowed(business)} />
-      <FrontDeskSettings business={business} locations={locations} />
+      {/* The client component never needs the delivery secrets; keep them out of the page. */}
+      <FrontDeskSettings business={withoutDeliverySecrets(business) as typeof business} locations={locations} />
     </div>
   );
 }

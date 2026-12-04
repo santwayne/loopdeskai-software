@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withoutDeliverySecrets } from "@/lib/delivery/view";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getOwnerBusiness } from "@/lib/session";
@@ -33,7 +34,7 @@ export async function PATCH(req: NextRequest) {
   const parsed = patchSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Check the form.", detail: parsed.error.flatten() }, { status: 400 });
   const updated = await prisma.business.update({ where: { id: business.id }, data: parsed.data });
-  return NextResponse.json({ business: updated });
+  return NextResponse.json({ business: withoutDeliverySecrets(updated) });
 }
 
 // WhatsApp connection fields used to live directly on Business; they moved
@@ -44,5 +45,5 @@ export async function GET() {
   if (!business) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  return NextResponse.json({ business });
+  return NextResponse.json({ business: withoutDeliverySecrets(business) });
 }

@@ -12,6 +12,7 @@ export type AdminBusinessRow = {
   plan: string;
   planExpiresAt: string | Date | null;
   instagramAddon: boolean;
+  deliveryAddon?: boolean;
   connectedLocations: number;
   atRiskAfterDaysOverride: number | null;
   dormantAfterDaysOverride: number | null;
@@ -120,6 +121,11 @@ export function BusinessAdminTable({ businesses, showPlan = true }: { businesses
                     <input type="checkbox" checked={b.instagramAddon} disabled={savingId === b.id}
                       onChange={(e) => patch(b.id, { instagramAddon: e.target.checked })} />
                     Instagram DMs
+                  </label>
+                  <label className="mt-1 flex items-center gap-1 text-xs text-gray-600" title="Loopdesk Delivery add-on (Porter / Shiprocket riders, prepaid orders)">
+                    <input type="checkbox" checked={!!b.deliveryAddon} disabled={savingId === b.id}
+                      onChange={(e) => patch(b.id, { deliveryAddon: e.target.checked })} />
+                    Delivery
                   </label>
                 </td>
                 <td className="px-4 py-3">

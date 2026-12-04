@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withoutDeliverySecrets } from "@/lib/delivery/view";
 import { randomBytes } from "crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -26,7 +27,7 @@ export async function GET() {
   });
 
   const rows = businesses.map((b) => ({
-    ...b,
+    ...withoutDeliverySecrets(b),
     connectedLocations: b.locations.filter((l) => l.whatsappPhoneNumberId).length,
   }));
 

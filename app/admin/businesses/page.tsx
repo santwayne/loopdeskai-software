@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { withoutDeliverySecrets } from "@/lib/delivery/view";
 import { BusinessAdminTable } from "@/components/admin/business-admin-table";
 import { NewClientForm } from "@/components/admin/new-client-form";
 
@@ -24,10 +25,11 @@ export default async function AdminBusinessesPage() {
   });
   const used = (id: string, type: string) => usage.find((u) => u.businessId === id && u.type === type);
 
-  const rows = businesses.map((b) => ({
-    ...b,
-    connectedLocations: b.locations.filter((l) => l.whatsappPhoneNumberId).length,
-    messagesUsed: { whatsapp: used(b.id, "WHATSAPP_SENT")?._count._all ?? 0, sms: used(b.id, "SMS_SENT")?._sum.smsSegments ?? 0 },
+  // Client secrets (the restaurant's own partner / Razorpay keys) never go to the browser.
+  const rows = businesses.map((full) => ({
+    ...withoutDeliverySecrets(full),
+    connectedLocations: full.locations.filter((l) => l.whatsappPhoneNumberId).length,
+    messagesUsed: { whatsapp: used(full.id, "WHATSAPP_SENT")?._count._all ?? 0, sms: used(full.id, "SMS_SENT")?._sum.smsSegments ?? 0 },
   }));
 
   return (

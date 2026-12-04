@@ -12,6 +12,7 @@ const LINKS = [
   { href: "/dashboard/customers", label: "Customers" },
   { href: "/dashboard/offers", label: "Offers" },
   { href: "/dashboard/counter", label: "Counter" },
+  { href: "/dashboard/delivery", label: "Delivery", delivery: true },
   { href: "/dashboard/report", label: "Report", ownerOnly: true },
   { href: "/dashboard/reviews", label: "Reviews", ownerOnly: true },
   { href: "/dashboard/outlets", label: "Outlets", ownerOnly: true },
@@ -28,6 +29,7 @@ export function DashboardNav({
   isSuperAdmin,
   isManager = false,
   regularsPages = true,
+  delivery = false,
   bundle,
 }: {
   businessName: string;
@@ -36,11 +38,16 @@ export function DashboardNav({
   isManager?: boolean;
   /** False when the client's bundle doesn't include Regulars: its pages are hidden. */
   regularsPages?: boolean;
+  /** Loopdesk Delivery add-on is on for this business. */
+  delivery?: boolean;
   /** Bundle A: one menu for every tool; tools in other apps open with single sign-on. */
   bundle?: { calls: boolean; jobs: boolean; switcher: SwitcherItem[] };
 }) {
   const pathname = usePathname();
-  const links = (isManager ? LINKS.filter((l) => !l.ownerOnly) : LINKS).filter((l) => regularsPages || !isRegularsPage(l.href));
+  const links = (isManager ? LINKS.filter((l) => !l.ownerOnly) : LINKS)
+    .filter((l) => regularsPages || !isRegularsPage(l.href))
+    .filter((l) => !("delivery" in l) || delivery)
+    .map(({ href, label }) => ({ href, label }));
 
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" });
