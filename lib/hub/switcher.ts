@@ -18,6 +18,7 @@ const ORDER: { id: string; tool?: Tool; name: string; blurb: string; slug?: stri
   { id: "korvo", tool: "KORVO", name: "Korvo", blurb: "Distributor app with Tally", slug: "korvo" },
   { id: "sehat-saathi", tool: "SEHAT_SAATHI", name: "Sehat Saathi", blurb: "Patient follow-up", slug: "sehat-saathi" },
   { id: "ads-manager", tool: "WAYNE_ADS", name: "Ads Manager", blurb: "Facebook & Instagram ads", slug: "wayne-ads" },
+  { id: "ar-showroom", tool: "AR_SHOWROOM", name: "AR Showroom", blurb: "Products in 3D & AR", slug: "ar-showroom" },
 ];
 
 export function switcherItems(tools: Tool[]): SwitcherItem[] {

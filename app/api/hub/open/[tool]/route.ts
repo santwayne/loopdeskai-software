@@ -5,7 +5,7 @@ import { BUILT_IN_TOOLS, TOOL_META, bundleLive, type Tool } from "@/lib/hub/plan
 import { businessTools } from "@/lib/hub/catalog-rules";
 import { signHubToken, toolUrl } from "@/lib/hub/tokens";
 
-const SLUG: Record<string, Tool> = { regulars: "REGULARS", wayneRing: "WAYNERING", "field-service": "FIELD_SERVICE", gmb: "GMB", video: "VIDEO", korvo: "KORVO", loyvexa: "LOYVEXA", "sehat-saathi": "SEHAT_SAATHI", "wayne-ads": "WAYNE_ADS" };
+const SLUG: Record<string, Tool> = { regulars: "REGULARS", wayneRing: "WAYNERING", "field-service": "FIELD_SERVICE", gmb: "GMB", video: "VIDEO", korvo: "KORVO", loyvexa: "LOYVEXA", "sehat-saathi": "SEHAT_SAATHI", "wayne-ads": "WAYNE_ADS", "ar-showroom": "AR_SHOWROOM" };
 
 /**
  * One login: GET /api/hub/open/wayneRing?page=calls
