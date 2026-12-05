@@ -215,12 +215,20 @@ export async function locationByPosKey(authHeader: string | null): Promise<{ loc
 /**
  * The POS sends its whole menu and tables. Matched by the POS's ids; rows the
  * POS no longer sends are hidden. "Sold out" set by staff stays. New tables
- * get a QR token.
+ * get a QR token; a Loopdesk table with the same name as a POS table keeps its
+ * printed QR. Dishes, categories and tables typed in Loopdesk before the link
+ * are switched off (kept for old orders): from now on the POS owns them.
  */
 export async function syncMenuFromPos(location: Location, snap: PosMenuSnapshot) {
   const businessId = location.businessId;
   const locationId = location.id;
   const stats = { categories: 0, items: 0, tables: 0, hidden: 0 };
+
+  // The POS owns the menu now: dishes typed in Loopdesk before the link are hidden
+  // (the POS couldn't take them in an order). Kept, not deleted, for old orders.
+  const handMade = await prisma.tableMenuItem.updateMany({ where: { locationId, posId: null, active: true }, data: { active: false } });
+  await prisma.tableMenuCategory.updateMany({ where: { locationId, posId: null, active: true }, data: { active: false } });
+  stats.hidden += handMade.count;
 
   const cats = await prisma.tableMenuCategory.findMany({ where: { locationId } });
   const cd = diffByPosId(cats, snap.categories.map((c) => c.id));
@@ -273,6 +281,8 @@ export async function syncMenuFromPos(location: Location, snap: PosMenuSnapshot)
     stats.tables++;
   }
   if (td.hide.length) await prisma.diningTable.updateMany({ where: { id: { in: td.hide.map((t) => t.id) } }, data: { active: false } });
+  // Tables made in Loopdesk that the POS doesn't have (no same name) are switched off: the POS couldn't seat their orders.
+  await prisma.diningTable.updateMany({ where: { locationId, posId: null, active: true }, data: { active: false } });
   return stats;
 }
 
