@@ -27,6 +27,8 @@ const updateSchema = z.object({
   instagramAddon: z.boolean().optional(),
   // Loopdesk Delivery add-on (own delivery with Porter / Shiprocket riders).
   deliveryAddon: z.boolean().optional(),
+  // Table QR ordering add-on (diners order from their table's QR).
+  tableOrderAddon: z.boolean().optional(),
 });
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {

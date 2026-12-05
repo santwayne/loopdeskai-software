@@ -195,6 +195,16 @@ model Business {
   deliveryAccountPhone String?
   /// Use the partner's test server (Porter UAT).
   deliveryTestMode     Boolean @default(true)
+
+  // ── Table QR ordering (add-on, Dec 2026) ────────────────────────────────
+  // Diners scan the QR on their table, see the menu and order from their
+  // phone; staff accept on Dashboard → Table orders, or the order goes into
+  // our Offline POS (KOT printed there). Pay at the counter. lib/table-order/
+  // and docs/TABLE-ORDERING.md.
+  /// A super admin sold the add-on (Admin → Clients → Table QR).
+  tableOrderAddon          Boolean @default(false)
+  /// The owner's own switch: customers can order (off = menu only, no ordering).
+  tableOrderEnabled        Boolean @default(true)
   /// Secret in the partner's status-webhook URL: /api/webhook/delivery/<provider>/<token>.
   deliveryWebhookToken String? @unique
   /// Book the rider the moment payment arrives (off = staff press "Book rider" when food is nearly ready).
@@ -231,6 +241,10 @@ model Business {
   ownerChat      OwnerChat?
   posters        Poster[]
   deliveryOrders DeliveryOrder[]
+  tableMenuCategories TableMenuCategory[]
+  tableMenuItems      TableMenuItem[]
+  diningTables        DiningTable[]
+  tableOrders         TableOrder[]
 
   @@index([ownerId])
   @@index([customBundleId])
@@ -305,6 +319,14 @@ model Location {
   pickupState   String?
   /// The outlet's phone the rider calls at pickup (digits with country code).
   pickupPhone   String?
+
+  // Table QR ordering: our Offline POS at this outlet pulls orders with this
+  // key ("lpos_…", only the SHA-256 is kept). When set, the POS owns the menu
+  // and tables (it pushes them) and orders go into it.
+  posLinkKeyHash   String?   @unique
+  posLinkKeyPrefix String?
+  /// Last time the POS called in (shown as "POS online").
+  posLinkSeenAt    DateTime?
 
   createdAt DateTime @default(now())
 
@@ -1234,4 +1256,112 @@ model DeliveryEvent {
   at      DateTime      @default(now())
 
   @@index([orderId, at])
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Table QR ordering (Dec 2026). Menu and tables are per outlet (Location),
+// like the Offline POS. lib/table-order/, docs/TABLE-ORDERING.md
+// ─────────────────────────────────────────────────────────────────────────
+
+model TableMenuCategory {
+  id         String          @id @default(cuid())
+  businessId String
+  business   Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  locationId String
+  name       String
+  sort       Int             @default(0)
+  active     Boolean         @default(true)
+  /// The Offline POS's own category id when the POS manages the menu.
+  posId      Int?
+  items      TableMenuItem[]
+  createdAt  DateTime        @default(now())
+
+  @@unique([locationId, posId])
+  @@index([locationId, sort])
+}
+
+model TableMenuItem {
+  id          String             @id @default(cuid())
+  businessId  String
+  business    Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  locationId  String
+  categoryId  String?
+  category    TableMenuCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  name        String
+  description String?
+  pricePaise  Int
+  /// Diet: VEG | NON_VEG | EGG | null (not shown)
+  diet        String?
+  /// Shown on the menu (false = hidden). The POS's "active" when it manages the menu.
+  active      Boolean            @default(true)
+  /// "Out of stock" for today: shown greyed out, can't be ordered. Staff switch, even for POS items.
+  soldOut     Boolean            @default(false)
+  sort        Int                @default(0)
+  /// The Offline POS's product id when the POS manages the menu.
+  posId       Int?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  @@unique([locationId, posId])
+  @@index([locationId, categoryId, sort])
+}
+
+model DiningTable {
+  id         String       @id @default(cuid())
+  businessId String
+  business   Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  locationId String
+  /// As printed on the table: "T5", "Garden 2".
+  name       String
+  area       String?
+  /// In the QR link (/t/<token>). Random, so tables can't be guessed.
+  token      String       @unique
+  active     Boolean      @default(true)
+  /// The Offline POS's dining_tables id when the POS manages tables.
+  posId      Int?
+  orders     TableOrder[]
+  createdAt  DateTime     @default(now())
+
+  @@unique([locationId, name])
+  @@unique([locationId, posId])
+}
+
+/// An order from a table, or a request ("call waiter", "bring the bill").
+model TableOrder {
+  id            String      @id @default(cuid())
+  businessId    String
+  business      Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  locationId    String
+  tableId       String
+  table         DiningTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  /// Short number per business ("#41"), shown to staff and the diner.
+  no            Int
+  /// Kind: ORDER | WAITER | BILL
+  kind          String      @default("ORDER")
+  /// JSON array of {itemId, posId, name, qty, pricePaise, note} as priced when ordered.
+  items         String      @default("[]")
+  totalPaise    Int         @default(0)
+  note          String?
+  customerName  String?
+  customerPhone String?
+  customerId    String?
+  /// Status: NEW | ACCEPTED | SERVED | CANCELLED (requests: NEW | DONE)
+  status        String      @default("NEW")
+  /// Plain words why it was cancelled ("Item finished", "Rejected at POS").
+  cancelReason  String?
+  /// Offline POS: null (outlet has no POS link) | WAITING (POS should take it) | IN_POS (imported).
+  posState      String?
+  /// The POS's order id after import.
+  posOrderId    Int?
+  /// Lets the diner's phone read this order's status (in the status link).
+  viewKey       String
+  acceptedAt    DateTime?
+  servedAt      DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@unique([businessId, no])
+  @@index([locationId, status, createdAt])
+  @@index([locationId, posState])
+  @@index([tableId, createdAt])
 }

@@ -13,6 +13,7 @@ const LINKS = [
   { href: "/dashboard/offers", label: "Offers" },
   { href: "/dashboard/counter", label: "Counter" },
   { href: "/dashboard/delivery", label: "Delivery", delivery: true },
+  { href: "/dashboard/table-orders", label: "Table orders", tableOrders: true },
   { href: "/dashboard/report", label: "Report", ownerOnly: true },
   { href: "/dashboard/reviews", label: "Reviews", ownerOnly: true },
   { href: "/dashboard/outlets", label: "Outlets", ownerOnly: true },
@@ -30,6 +31,7 @@ export function DashboardNav({
   isManager = false,
   regularsPages = true,
   delivery = false,
+  tableOrders = false,
   bundle,
 }: {
   businessName: string;
@@ -40,6 +42,8 @@ export function DashboardNav({
   regularsPages?: boolean;
   /** Loopdesk Delivery add-on is on for this business. */
   delivery?: boolean;
+  /** Table QR ordering add-on is on for this business. */
+  tableOrders?: boolean;
   /** Bundle A: one menu for every tool; tools in other apps open with single sign-on. */
   bundle?: { calls: boolean; jobs: boolean; switcher: SwitcherItem[] };
 }) {
@@ -47,6 +51,7 @@ export function DashboardNav({
   const links = (isManager ? LINKS.filter((l) => !l.ownerOnly) : LINKS)
     .filter((l) => regularsPages || !isRegularsPage(l.href))
     .filter((l) => !("delivery" in l) || delivery)
+    .filter((l) => !("tableOrders" in l) || tableOrders)
     .map(({ href, label }) => ({ href, label }));
 
   async function logout() {
