@@ -13,6 +13,7 @@ export type AdminBusinessRow = {
   planExpiresAt: string | Date | null;
   instagramAddon: boolean;
   deliveryAddon?: boolean;
+  tableOrderAddon?: boolean;
   connectedLocations: number;
   atRiskAfterDaysOverride: number | null;
   dormantAfterDaysOverride: number | null;
@@ -126,6 +127,11 @@ export function BusinessAdminTable({ businesses, showPlan = true }: { businesses
                     <input type="checkbox" checked={!!b.deliveryAddon} disabled={savingId === b.id}
                       onChange={(e) => patch(b.id, { deliveryAddon: e.target.checked })} />
                     Delivery
+                  </label>
+                  <label className="mt-1 flex items-center gap-1 text-xs text-gray-600" title="Table QR ordering add-on (diners order from the QR on their table; pay at the counter)">
+                    <input type="checkbox" checked={!!b.tableOrderAddon} disabled={savingId === b.id}
+                      onChange={(e) => patch(b.id, { tableOrderAddon: e.target.checked })} />
+                    Table QR
                   </label>
                 </td>
                 <td className="px-4 py-3">

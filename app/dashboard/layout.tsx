@@ -33,6 +33,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         isManager={business.ownerId !== user.id}
         regularsPages={regularsPages}
         delivery={business.deliveryAddon}
+        tableOrders={business.tableOrderAddon}
         bundle={business.bundleStatus === "NONE" ? undefined : {
           calls: businessTools(business).includes("WAYNERING"),
           jobs: businessTools(business).includes("FIELD_SERVICE"),
