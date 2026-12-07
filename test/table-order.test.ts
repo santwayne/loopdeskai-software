@@ -4,6 +4,11 @@ import {
   canMove, diffByPosId, dinerStatusText, hashPosLinkKey, isPosLinkKey, isTableToken, itemsLine, newPosLinkKey, newTableToken,
   parseTableNames, priceCart, MAX_QTY, type MenuItemForCart,
 } from "../lib/table-order/rules";
+import { NextRequest } from "next/server";
+import type { TableOrder } from "@prisma/client";
+import { BAD_PHONE, checkDiner, normalizeIndianMobile, phoneLink } from "../lib/table-order/diner";
+import { makeOrderPost } from "../lib/table-order/order-route";
+import { placeOrder, type OrderStore, type TableContext } from "../lib/table-order/service";
 
 const MENU: MenuItemForCart[] = [
   { id: "pt", name: "Paneer Tikka", pricePaise: 28_000, active: true, soldOut: false, posId: 11 },
@@ -75,4 +80,96 @@ test("POS menu diff: create new ids, update known, hide missing POS rows only", 
   assert.deepEqual(d.create, [3]);
   assert.deepEqual(d.update, [2]);
   assert.deepEqual(d.hide.map((x) => x.id), ["a"]);
+});
+
+// ── Diner name + mobile (required for orders) ────────────────────────────
+
+
+test("Indian mobile: 10 digits from 6-9, +91 / 0 dropped, saved as +91XXXXXXXXXX", () => {
+  for (const ok of ["9876543210", "+91 98765 43210", "+91-9876543210", "09876543210", "919876543210", "0091 9876543210"]) {
+    assert.equal(normalizeIndianMobile(ok), "+919876543210", ok);
+  }
+  for (const bad of ["", "   ", "5876543210", "987654321", "98765432101", "+1 4165551234", "abcdefghij", "+91 5876543210", null, 9876543210]) {
+    assert.equal(normalizeIndianMobile(bad), null, String(bad));
+  }
+  assert.deepEqual(phoneLink("+919876543210"), { href: "tel:+919876543210", label: "+91 98765 43210" });
+  assert.deepEqual(phoneLink("919876543210"), { href: "tel:+919876543210", label: "+91 98765 43210" }); // older orders
+  assert.equal(phoneLink(null), null);
+});
+
+test("checkDiner: name required (trimmed, 60 max), phone must be valid", () => {
+  assert.deepEqual(checkDiner({ name: "  Ravi   Kumar ", phone: "09876543210" }), { ok: true, name: "Ravi Kumar", phone: "+919876543210" });
+  assert.equal(checkDiner({ name: "   ", phone: "9876543210" }).ok, false);
+  assert.equal(checkDiner({ phone: "9876543210" }).ok, false);
+  assert.equal(checkDiner({ name: "a".repeat(60), phone: "9876543210" }).ok, true);
+  const long = checkDiner({ name: "a".repeat(61), phone: "9876543210" });
+  assert.equal(!long.ok && long.field, "name");
+  const bad = checkDiner({ name: "Ravi", phone: "12345" });
+  assert.equal(!bad.ok && bad.error, BAD_PHONE);
+});
+
+// A fake table and a fake store: the real placeOrder runs, nothing touches a database.
+const CTX = {
+  table: { id: "tbl1", name: "T4" },
+  location: { id: "loc1", posLinkKeyHash: null },
+  business: { id: "biz1", tableOrderEnabled: true, country: "IN" },
+} as unknown as TableContext;
+
+function fakeStore() {
+  const saved: Record<string, unknown>[] = [];
+  const optIns: { phone: string; name: string }[] = [];
+  const store: OrderStore = {
+    menuItems: async (_loc, ids) => MENU.filter((m) => ids.includes(m.id)),
+    optIn: async (_ctx, phone, name) => { optIns.push({ phone, name }); return "cust1"; },
+    create: async (businessId, data) => {
+      saved.push({ businessId, ...data });
+      return { ...data, id: "ord1", no: saved.length, businessId, status: "NEW", createdAt: new Date(), cancelReason: null } as unknown as TableOrder;
+    },
+  };
+  return { store, saved, optIns };
+}
+
+function post(body: unknown, store: OrderStore) {
+  const handler = makeOrderPost({ tableByToken: async () => CTX, allow: async () => true, placeOrder: (c, i) => placeOrder(c, i, store) });
+  const req = new NextRequest("http://localhost/api/table/abcd2345ef/orders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  return handler(req, { params: { token: "abcd2345ef" } });
+}
+
+const CART = [{ itemId: "pt", qty: 1 }];
+
+test("POST order without name, without phone or with a wrong phone → 400, nothing saved", async () => {
+  const { store, saved } = fakeStore();
+  const cases: [Record<string, unknown>, RegExp][] = [
+    [{ cart: CART, phone: "9876543210" }, /naam/i],
+    [{ cart: CART, name: "   ", phone: "9876543210" }, /naam/i],
+    [{ cart: CART, name: "x".repeat(61), phone: "9876543210" }, /60/],
+    [{ cart: CART, name: "Ravi" }, /Sahi mobile number/],
+    [{ cart: CART, name: "Ravi", phone: "" }, /Sahi mobile number/],
+    [{ cart: CART, name: "Ravi", phone: "12345" }, /Sahi mobile number/],
+    [{ cart: CART, name: "Ravi", phone: "5876543210" }, /Sahi mobile number/],
+  ];
+  for (const [body, msg] of cases) {
+    const r = await post(body, store);
+    assert.equal(r.status, 400, JSON.stringify(body));
+    assert.match((await r.json()).error, msg);
+  }
+  assert.equal(saved.length, 0);
+});
+
+test("POST order with name + phone → 201, phone saved as +91XXXXXXXXXX; number alone is not offers consent", async () => {
+  const { store, saved, optIns } = fakeStore();
+  const r = await post({ cart: CART, name: "  Ravi Kumar ", phone: "+91 98765-43210" }, store);
+  assert.equal(r.status, 201);
+  const d = await r.json();
+  assert.equal(d.order.no, 1);
+  assert.equal(saved[0].customerName, "Ravi Kumar");
+  assert.equal(saved[0].customerPhone, "+919876543210");
+  assert.equal(saved[0].customerId, null);
+  assert.equal(optIns.length, 0);
+
+  const r2 = await post({ cart: CART, name: "Ravi", phone: "09876543210", offersOptIn: true }, store);
+  assert.equal(r2.status, 201);
+  assert.equal(saved[1].customerPhone, "+919876543210");
+  assert.equal(saved[1].customerId, "cust1");
+  assert.deepEqual(optIns, [{ phone: "919876543210", name: "Ravi" }]); // Regulars customers keep digits, like every other source
 });

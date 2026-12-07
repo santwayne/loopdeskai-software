@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { phoneLink } from "@/lib/table-order/diner";
 
 /**
  * Live board for table QR orders: polls every 5 s, rings for anything new.
@@ -119,9 +120,17 @@ export function TableOrdersBoard() {
           <p className="text-xs text-gray-500">
             {ago(o.createdAt)}
             {o.location && outlets.length > 1 ? ` · ${o.location}` : ""}
-            {o.customerName ? ` · ${o.customerName}` : ""}
-            {o.customerPhone ? ` · +${o.customerPhone}` : ""}
           </p>
+          {o.kind === "ORDER" && (o.customerName || o.customerPhone) && (
+            <p className="mt-0.5 text-sm">
+              {o.customerName && <span className="font-medium">{o.customerName}</span>}
+              {o.customerName && o.customerPhone ? " · " : ""}
+              {(() => {
+                const tel = phoneLink(o.customerPhone);
+                return tel ? <a href={tel.href} className="font-medium text-brand-700 underline" aria-label={`Call ${o.customerName ?? "customer"} on ${tel.label}`}>📞 {tel.label}</a> : null;
+              })()}
+            </p>
+          )}
         </div>
         {o.kind === "ORDER" && <span className="font-semibold">{rupees(o.totalPaise)}</span>}
       </div>
