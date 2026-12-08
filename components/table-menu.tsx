@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { checkDiner, NAME_MAX } from "@/lib/table-order/diner";
 
 /**
  * The diner's page behind a table QR (/t/<token>): menu, cart, order, and the
@@ -63,6 +64,25 @@ function saveMine(token: string, list: { id: string; key: string }[]) {
   }
 }
 
+// The diner's name and mobile, kept on this phone after the first order so the
+// next order is pre-filled (they can still change it). Offers consent is never kept.
+const DINER_KEY = "loopdesk_diner";
+function loadDiner(): { name: string; phone: string } {
+  try {
+    const v = JSON.parse(localStorage.getItem(DINER_KEY) || "{}");
+    return { name: typeof v.name === "string" ? v.name : "", phone: typeof v.phone === "string" ? v.phone : "" };
+  } catch {
+    return { name: "", phone: "" };
+  }
+}
+function saveDiner(name: string, phone: string) {
+  try {
+    localStorage.setItem(DINER_KEY, JSON.stringify({ name, phone }));
+  } catch {
+    /* private mode: not kept */
+  }
+}
+
 export function TableMenu({ token }: { token: string }) {
   const [info, setInfo] = useState<Info | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -76,10 +96,17 @@ export function TableMenu({ token }: { token: string }) {
   const [optIn, setOptIn] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldError, setFieldError] = useState<{ field: "name" | "phone"; error: string } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [mine, setMine] = useState<{ id: string; key: string }[]>([]);
   const [placed, setPlaced] = useState<Placed[]>([]);
   const ordersRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const saved = loadDiner();
+    setName((n) => n || saved.name);
+    setPhone((p) => p || saved.phone);
+  }, []);
 
   useEffect(() => {
     setMine(loadMine(token));
@@ -140,16 +167,24 @@ export function TableMenu({ token }: { token: string }) {
   };
 
   async function placeOrder() {
-    setSending(true);
     setError(null);
+    // Same check as the server (lib/table-order/diner.ts), so the diner sees the problem at once.
+    const diner = checkDiner({ name, phone });
+    if (!diner.ok) {
+      setFieldError({ field: diner.field, error: diner.error });
+      return;
+    }
+    setFieldError(null);
+    setSending(true);
     try {
       const r = await fetch(`/api/table/${token}/orders`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ cart: lines.map(([itemId, qty]) => ({ itemId, qty })), note: note || null, name: name || null, phone: phone || null, offersOptIn: optIn && !!phone }),
+        body: JSON.stringify({ cart: lines.map(([itemId, qty]) => ({ itemId, qty })), note: note || null, name: diner.name, phone: diner.phone, offersOptIn: optIn }),
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || "Couldn't send your order. Please try again.");
+      saveDiner(diner.name, diner.phone.slice(3));
       remember(d.order.id, d.key);
       setPlaced((p) => [d.order, ...p.filter((x) => x.id !== d.order.id)]);
       setCart({});
@@ -350,20 +385,41 @@ export function TableMenu({ token }: { token: string }) {
             </label>
             <div className="mt-3 grid grid-cols-2 gap-2">
               <label className="text-sm font-medium text-gray-700">
-                Your name (optional)
-                <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoComplete="name" className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-base" />
+                Your name <span className="text-red-600">*</span>
+                <input
+                  value={name}
+                  onChange={(e) => { setName(e.target.value); if (fieldError?.field === "name") setFieldError(null); }}
+                  maxLength={NAME_MAX}
+                  required
+                  autoComplete="name"
+                  aria-invalid={fieldError?.field === "name"}
+                  aria-describedby={fieldError?.field === "name" ? "diner-error" : undefined}
+                  className={`mt-1 w-full rounded-lg border px-3 py-2 text-base ${fieldError?.field === "name" ? "border-red-500" : "border-gray-300"}`}
+                />
               </label>
               <label className="text-sm font-medium text-gray-700">
-                Mobile (optional)
-                <input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={20} type="tel" inputMode="tel" autoComplete="tel" className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-base" />
+                Mobile number <span className="text-red-600">*</span>
+                <input
+                  value={phone}
+                  onChange={(e) => { setPhone(e.target.value); if (fieldError?.field === "phone") setFieldError(null); }}
+                  maxLength={16}
+                  required
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel-national"
+                  placeholder="98765 43210"
+                  aria-invalid={fieldError?.field === "phone"}
+                  aria-describedby={fieldError?.field === "phone" ? "diner-error" : undefined}
+                  className={`mt-1 w-full rounded-lg border px-3 py-2 text-base ${fieldError?.field === "phone" ? "border-red-500" : "border-gray-300"}`}
+                />
               </label>
             </div>
-            {phone.replace(/\D/g, "").length >= 10 && (
-              <label className="mt-3 flex items-start gap-2 text-sm text-gray-700">
-                <input type="checkbox" checked={optIn} onChange={(e) => setOptIn(e.target.checked)} className="mt-0.5 h-4 w-4" />
-                <span>Send me {info.restaurant}&apos;s offers on WhatsApp (stop anytime by replying STOP)</span>
-              </label>
-            )}
+            {fieldError && <p id="diner-error" role="alert" className="mt-2 text-sm font-medium text-red-700">{fieldError.error}</p>}
+            {/* Separate consent: giving a number is not agreeing to offers. Unticked by default, never remembered. */}
+            <label className="mt-3 flex items-start gap-2 text-sm text-gray-700">
+              <input type="checkbox" checked={optIn} onChange={(e) => setOptIn(e.target.checked)} className="mt-0.5 h-4 w-4" />
+              <span>Offers bhejein? Send me {info.restaurant}&apos;s offers on WhatsApp (stop anytime by replying STOP)</span>
+            </label>
             {error && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
             <button onClick={placeOrder} disabled={sending || !count} className="mt-4 w-full rounded-xl bg-brand-700 py-4 text-base font-bold text-white disabled:opacity-60">
               {sending ? "Sending…" : `Place order · ${rupees(total)}`}

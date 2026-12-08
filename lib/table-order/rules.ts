@@ -125,6 +125,9 @@ export function itemsLine(lines: PricedLine[]) {
   return lines.map((l) => `${l.qty} × ${l.name}${l.note ? ` (${l.note})` : ""}`).join(", ");
 }
 
+// Diner name and mobile: lib/table-order/diner.ts (no Node imports, so the diner page can use it too).
+export * from "./diner";
+
 // ── Status ──────────────────────────────────────────────────────────────
 
 /** What staff can do to an order or request in each state. */

@@ -1,10 +1,9 @@
 import type { Business, DiningTable, Location, Prisma, TableOrder } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { upsertCustomer } from "@/lib/front-desk";
-import { normalizePhone } from "@/lib/pos";
 import {
-  canMove, diffByPosId, hashPosLinkKey, isPosLinkKey, newTableToken, newViewKey, parseItems, priceCart,
-  type CartLine, type OrderKind, type PosMenuSnapshot,
+  canMove, checkDiner, diffByPosId, hashPosLinkKey, isPosLinkKey, newTableToken, newViewKey, parseItems, priceCart,
+  type CartLine, type MenuItemForCart, type OrderKind, type PosMenuSnapshot,
 } from "@/lib/table-order/rules";
 
 /**
@@ -74,40 +73,56 @@ async function createWithNo(businessId: string, data: Omit<Prisma.TableOrderUnch
 export type PlaceOrderInput = {
   cart: CartLine[];
   note?: string | null;
+  /** Required for an order (trimmed, 60 characters max). */
   name?: string | null;
+  /** Required for an order: Indian mobile, saved as "+91XXXXXXXXXX". */
   phone?: string | null;
-  /** Diner ticked "send me offers on WhatsApp": they join Regulars with consent. */
+  /** Diner ticked "send me offers on WhatsApp": they join Regulars with consent. Giving a number alone is not consent. */
   offersOptIn?: boolean;
 };
 
-export async function placeOrder(ctx: TableContext, input: PlaceOrderInput): Promise<Result<{ order: TableOrder }>> {
-  const { business, location, table } = ctx;
-  if (!business.tableOrderEnabled) return { ok: false, status: 409, error: "Ordering from the table is paused right now. Please ask the staff." };
-  const menu = await prisma.tableMenuItem.findMany({
-    where: { locationId: location.id, id: { in: input.cart.map((c) => c.itemId).slice(0, 200) } },
-    select: { id: true, name: true, pricePaise: true, active: true, soldOut: true, posId: true },
-  });
-  const priced = priceCart(menu, input.cart);
-  if (!priced.ok) return { ok: false, status: 422, error: priced.error };
+/** The database calls placeOrder makes (tests pass a fake one). */
+export type OrderStore = {
+  menuItems(locationId: string, ids: string[]): Promise<MenuItemForCart[]>;
+  /** Diner asked for offers: add or update them as a Regulars customer with consent. Returns the customer id. */
+  optIn(ctx: TableContext, phoneDigits: string, name: string): Promise<string>;
+  create(businessId: string, data: Omit<Prisma.TableOrderUncheckedCreateInput, "no" | "businessId">): Promise<TableOrder>;
+};
 
-  let phone: string | null = null;
-  if (input.phone && input.phone.trim()) {
-    phone = normalizePhone(input.phone, business.country === "IN" ? "91" : "1");
-    if (!phone) return { ok: false, status: 400, error: "Please check your mobile number, or leave it empty." };
-  }
-  const name = input.name?.trim().slice(0, 60) || null;
-
-  // Only someone who asked for offers becomes a Regulars customer (consent), tagged with their table.
-  let customerId: string | null = null;
-  if (phone && input.offersOptIn) {
-    const c = await upsertCustomer(business, location, phone, name);
+const dbStore: OrderStore = {
+  menuItems: (locationId, ids) =>
+    prisma.tableMenuItem.findMany({
+      where: { locationId, id: { in: ids } },
+      select: { id: true, name: true, pricePaise: true, active: true, soldOut: true, posId: true },
+    }),
+  async optIn({ business, location, table }, phoneDigits, name) {
+    const c = await upsertCustomer(business, location, phoneDigits, name);
     if (c.consentStatus !== "GRANTED") {
       await prisma.customer.update({ where: { id: c.id }, data: { consentStatus: "GRANTED", consentSource: "QR", consentAt: new Date(), joinTag: table.name.slice(0, 20) } });
     }
-    customerId = c.id;
-  }
+    return c.id;
+  },
+  create: createWithNo,
+};
 
-  const order = await createWithNo(business.id, {
+export async function placeOrder(ctx: TableContext, input: PlaceOrderInput, store: OrderStore = dbStore): Promise<Result<{ order: TableOrder }>> {
+  const { business, location, table } = ctx;
+  if (!business.tableOrderEnabled) return { ok: false, status: 409, error: "Ordering from the table is paused right now. Please ask the staff." };
+
+  // Name and mobile are required for every order; the phone is saved as +91XXXXXXXXXX.
+  const diner = checkDiner(input);
+  if (!diner.ok) return { ok: false, status: 400, error: diner.error };
+  const { name, phone } = diner;
+
+  const menu = await store.menuItems(location.id, input.cart.map((c) => c.itemId).slice(0, 200));
+  const priced = priceCart(menu, input.cart);
+  if (!priced.ok) return { ok: false, status: 422, error: priced.error };
+
+  // Only someone who ticked "send me offers" becomes a Regulars customer (consent), tagged with their table.
+  // Regulars customers keep the phone as digits ("91XXXXXXXXXX"), like every other source.
+  const customerId = input.offersOptIn === true ? await store.optIn(ctx, phone.slice(1), name) : null;
+
+  const order = await store.create(business.id, {
     locationId: location.id, tableId: table.id, kind: "ORDER",
     items: JSON.stringify(priced.lines), totalPaise: priced.totalPaise,
     note: input.note?.trim().slice(0, 200) || null,

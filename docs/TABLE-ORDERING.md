@@ -7,7 +7,7 @@ Ye ek **add-on** hai: super admin **Admin → Clients** mein restaurant ke saamn
 **Teen rules:**
 1. Price hamesha server par menu se lagta hai. Phone se aaya price kabhi use nahi hota.
 2. Payment counter par hoti hai, online nahi.
-3. Customer ka number optional hai. Agar wo "offers bhejo" tick kare, tabhi wo Regulars mein customer banta hai (consent GRANTED, source QR, tag = table).
+3. Order ke liye customer ka **naam aur mobile number zaroori** hai (naam 60 akshar tak; number 10 digit, 6–9 se shuru, +91 / 0 hata diya jaata hai, save hota hai `+91XXXXXXXXXX`). Pehle order ke baad dono phone ke localStorage mein save ho jaate hain, agli baar pehle se bhare milte hain. Waiter / Bill request ke liye naam-number nahi chahiye. Number dena offers ki consent **nahi** hai: "Offers bhejein?" alag checkbox hai, default unticked. Tick kare tabhi wo Regulars mein customer banta hai (consent GRANTED, source QR, tag = table). Live board par naam aur number (tap karke call) dikhta hai, aur POS API (`GET /api/pos-link/orders`) har order mein `customerName` aur `customerPhone` bhejta hai.
 
 ---
 
@@ -49,6 +49,8 @@ POS sirf bahar call karta hai (HTTPS). Uska koi port internet par nahi khulta, i
 
 | File | Kya karti hai |
 | --- | --- |
+| `lib/table-order/diner.ts` | Naam aur mobile ka check (`checkDiner`, `normalizeIndianMobile`), browser aur server dono use karte hain |
+| `lib/table-order/order-route.ts` | `POST /api/table/<token>/orders` ka logic (test isse seedha chalate hain) |
 | `lib/table-order/rules.ts` | Bina DB ke rules: cart ka price, sold-out check, table names ("1-12"), status changes, POS key / QR token, POS menu diff |
 | `lib/table-order/service.ts` | Order banana, request, staff actions, menu/tables, POS link (menu sync, orders for POS, POS ka jawab) |
 | `app/t/[token]` + `components/table-menu.tsx` | Customer ka page |

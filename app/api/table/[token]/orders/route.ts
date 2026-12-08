@@ -1,34 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { allow, clientIp } from "@/lib/rate-limit";
-import { isTableToken, MAX_LINES, MAX_QTY, TABLE_RATE } from "@/lib/table-order/rules";
-import { dinerView, placeOrder, tableByToken } from "@/lib/table-order/service";
+import { makeOrderPost } from "@/lib/table-order/order-route";
+import { isTableToken } from "@/lib/table-order/rules";
+import { dinerView } from "@/lib/table-order/service";
 
 export const dynamic = "force-dynamic";
 
-const schema = z.object({
-  cart: z.array(z.object({ itemId: z.string().min(1).max(40), qty: z.number().int().min(1).max(MAX_QTY), note: z.string().max(100).nullish() })).min(1, "Your cart is empty.").max(MAX_LINES * 2),
-  note: z.string().max(200).nullish(),
-  name: z.string().max(60).nullish(),
-  phone: z.string().max(20).nullish(),
-  offersOptIn: z.boolean().optional(),
-});
-
-/** POST /api/table/:token/orders → place an order from the table (no login, rate limited). */
-export async function POST(req: NextRequest, { params }: { params: { token: string } }) {
-  if (!isTableToken(params.token)) return NextResponse.json({ error: "Table not found." }, { status: 404 });
-  if (!(await allow(`table:${params.token}`, TABLE_RATE.limit, TABLE_RATE.windowMs)) || !(await allow(`table-ip:${clientIp(req)}`, 30, TABLE_RATE.windowMs))) {
-    return NextResponse.json({ error: "Too many orders from this table. Please ask the staff." }, { status: 429 });
-  }
-  const ctx = await tableByToken(params.token);
-  if (!ctx) return NextResponse.json({ error: "Table not found." }, { status: 404 });
-  const parsed = schema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Please check your order." }, { status: 400 });
-  const r = await placeOrder(ctx, parsed.data);
-  if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status ?? 400 });
-  return NextResponse.json({ order: dinerView(r.order), key: r.order.viewKey }, { status: 201 });
-}
+/** POST /api/table/:token/orders → place an order (name + mobile required). Logic: lib/table-order/order-route.ts */
+export const POST = makeOrderPost();
 
 /** GET /api/table/:token/orders?o=<id>.<key>,<id>.<key> → status of this phone's orders. */
 export async function GET(req: NextRequest, { params }: { params: { token: string } }) {
