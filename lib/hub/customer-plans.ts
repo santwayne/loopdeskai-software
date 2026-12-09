@@ -66,3 +66,13 @@ export function planLabel(key: string | null | undefined, plans: Pick<CustomerPl
   if (!key) return null;
   return plans.find((p) => p.key === key)?.name ?? (key.startsWith("bundle:") ? "A bundle that's no longer offered" : key);
 }
+
+/**
+ * Dogra bug 2 (Dec 2026): a client with a plan sees only that plan on
+ * Billing — not every bundle we sell (Restaurant Pack, demo bundles, our own
+ * internal bundle) and no "Change plan" button. The picker is only for an
+ * account with no plan at all; changes go through the account manager.
+ */
+export function showPlanPicker(b: { customBundleId: string | null; frontDeskPlan: string | null }): boolean {
+  return !b.customBundleId && !isBundlePlan(b.frontDeskPlan);
+}

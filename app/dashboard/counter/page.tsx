@@ -3,6 +3,7 @@ import { getCurrentMember } from "@/lib/session";
 import { CounterDesk } from "@/components/counter-desk";
 import { getSettings } from "@/lib/growth/settings";
 import { reservationLine } from "@/lib/restaurant";
+import { sectorProfile } from "@/lib/sector-profile";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,8 @@ export default async function CounterPage() {
   const locations = await prisma.location.findMany({ where: { businessId: business.id }, select: { id: true, name: true, posProvider: true }, orderBy: { createdAt: "asc" } });
   const withPos = locations.filter((l) => l.posProvider).map((l) => l.name);
   const s = await getSettings(business);
+  // Dogra bug 7: "booking" for a photographer, "bill" for a restaurant/shop.
+  const bill = sectorProfile(business.sector).bill;
   const now = Date.now();
   const upcoming = await prisma.reservation.findMany({
     where: { businessId: business.id, status: "BOOKED", at: { gte: new Date(now - 2 * 60 * 60 * 1000), lte: new Date(now + 2 * 24 * 60 * 60 * 1000) } },
@@ -25,7 +28,7 @@ export default async function CounterPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Counter</h1>
         <p className="mt-1 max-w-3xl text-sm text-gray-600">
-          Type the customer&apos;s mobile and the bill so they get points and the rating message.
+          Type the customer&apos;s mobile and the {bill} amount so they get points and the rating message.
           {withPos.length > 0 && <> Bills at {withPos.join(", ")} come in from the POS by themselves — use this screen there only to use points or wallet money.</>}
         </p>
       </div>
@@ -45,7 +48,7 @@ export default async function CounterPage() {
           </ul>
         </section>
       )}
-      <CounterDesk locations={locations.map(({ id, name }) => ({ id, name }))} loyalty={business.loyaltyEnabled} currency={business.country === "IN" ? "INR" : "CAD"} />
+      <CounterDesk locations={locations.map(({ id, name }) => ({ id, name }))} loyalty={business.loyaltyEnabled} currency={business.country === "IN" ? "INR" : "CAD"} bill={bill} />
     </div>
   );
 }

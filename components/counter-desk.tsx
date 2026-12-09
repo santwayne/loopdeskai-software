@@ -9,7 +9,8 @@ type Summary = { id: string; name: string | null; phone: string; visits: number;
  * uses points or wallet money with a WhatsApp code. For outlets without a
  * POS link (and redeeming everywhere).
  */
-export function CounterDesk({ locations, loyalty, currency }: { locations: { id: string; name: string }[]; loyalty: boolean; currency: string }) {
+export function CounterDesk({ locations, loyalty, currency, bill = "bill" }: { locations: { id: string; name: string }[]; loyalty: boolean; currency: string; bill?: string }) {
+  const Bill = bill.charAt(0).toUpperCase() + bill.slice(1);
   const [locationId, setLocationId] = useState(locations[0]?.id ?? "");
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
@@ -42,7 +43,7 @@ export function CounterDesk({ locations, loyalty, currency }: { locations: { id:
     if (!res.ok) { setMsg({ ok: false, text: d.error || "Couldn't look that up." }); return; }
     setCustomer(d.customer);
     if (d.customer?.name) setName(d.customer.name);
-    if (!d.customer) setMsg({ ok: true, text: "New customer — record the bill to add them." });
+    if (!d.customer) setMsg({ ok: true, text: `New customer — record the ${bill} to add them.` });
   }
 
   async function recordBill(e: React.FormEvent) {
@@ -50,7 +51,7 @@ export function CounterDesk({ locations, loyalty, currency }: { locations: { id:
     const d = await call({ action: "bill", phone, name: name || undefined, amount: Number(amount), billNo: billNo || undefined, key: crypto.randomUUID() });
     if (!d) return;
     setCustomer(d.customer);
-    setMsg({ ok: true, text: d.status === "duplicate" ? "This bill number was already recorded." : `Bill recorded${loyalty && d.earned > 0 ? ` · +${d.earned} points` : ""}.` });
+    setMsg({ ok: true, text: d.status === "duplicate" ? `This ${bill} number was already recorded.` : `${Bill} recorded${loyalty && d.earned > 0 ? ` · +${d.earned} points` : ""}.` });
     setNotes(d.status === "duplicate" ? [] : Array.isArray(d.notes) ? d.notes : []);
     setAmount(""); setBillNo("");
   }
@@ -63,7 +64,7 @@ export function CounterDesk({ locations, loyalty, currency }: { locations: { id:
   async function confirm() {
     const d = await call({ action: "confirm", requestId: redeem.requestId, code: redeem.code.trim() });
     if (!d) return;
-    setMsg({ ok: true, text: redeem.kind === "POINTS" ? `Done — ${redeem.amount} points used. Take the discount off the bill.` : `Done — ${money(Number(redeem.amount))} taken from the wallet.` });
+    setMsg({ ok: true, text: redeem.kind === "POINTS" ? `Done — ${redeem.amount} points used. Take the discount off the ${bill}.` : `Done — ${money(Number(redeem.amount))} taken from the wallet.` });
     setRedeem({ kind: redeem.kind, amount: "", code: "" });
     await lookup();
   }
@@ -77,7 +78,7 @@ export function CounterDesk({ locations, loyalty, currency }: { locations: { id:
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <form onSubmit={recordBill} className="min-w-0 space-y-3 rounded-card border border-gray-200 bg-white p-4 text-sm">
-        <h2 className="font-medium">Customer and bill</h2>
+        <h2 className="font-medium">Customer and {bill}</h2>
         {locations.length > 1 && (
           <select className={input} value={locationId} onChange={(e) => { setLocationId(e.target.value); setCustomer(null); }}>
             {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
@@ -89,10 +90,10 @@ export function CounterDesk({ locations, loyalty, currency }: { locations: { id:
         </div>
         <input className={input} placeholder="Name (optional)" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
         <div className="grid gap-2 sm:grid-cols-2">
-          <input className={input} type="number" min={0} step="0.01" placeholder="Bill amount" value={amount} onChange={(e) => setAmount(e.target.value)} required />
-          <input className={input} placeholder="Bill no. (optional)" value={billNo} onChange={(e) => setBillNo(e.target.value)} maxLength={40} />
+          <input className={input} type="number" min={0} step="0.01" placeholder={`${Bill} amount`} value={amount} onChange={(e) => setAmount(e.target.value)} required />
+          <input className={input} placeholder={`${Bill} no. (optional)`} value={billNo} onChange={(e) => setBillNo(e.target.value)} maxLength={40} />
         </div>
-        <button disabled={busy} className="rounded-full bg-brand-600 px-4 py-2 font-medium text-white hover:bg-brand-800 disabled:opacity-50">Record bill</button>
+        <button disabled={busy} className="rounded-full bg-brand-600 px-4 py-2 font-medium text-white hover:bg-brand-800 disabled:opacity-50">Record {bill}</button>
         {msg && <p role="status" className={msg.ok ? "text-green-700" : "text-red-600"}>{msg.text}</p>}
         {notes.length > 0 && (
           <ul className="list-disc space-y-1 pl-5 text-xs text-amber-800">

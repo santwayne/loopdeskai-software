@@ -1,3 +1,4 @@
+import { sectorLabel } from "@/lib/sector-profile";
 import { getOwnerBusinessOrRedirect } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { allTemplatesForSector } from "@/lib/calling-scripts/templates";
@@ -24,7 +25,7 @@ export default async function CallingScriptsPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Calling scripts</h1>
         <p className="text-sm text-gray-500">
-          Default {business.sector.toLowerCase()} scripts, one per segment. Generate a personal version for a customer on the Customers page.
+          Default {sectorLabel(business.sector).toLowerCase()} scripts, one per segment. Generate a personal version for a customer on the Customers page.
         </p>
       </div>
 

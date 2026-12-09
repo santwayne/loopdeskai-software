@@ -1,3 +1,4 @@
+import { sectorLabel } from "@/lib/sector-profile";
 import { getCurrentBusiness } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { StatCard } from "@/components/stat-card";
@@ -78,7 +79,7 @@ export default async function DashboardOverviewPage({ searchParams }: { searchPa
       <div className="flex items-center justify-between">
         <div>
           {!isBundle && <h1 className="text-2xl font-semibold tracking-tight">Overview</h1>}
-          <p className="text-sm text-gray-500">{business.name} · {business.sector}</p>
+          <p className="text-sm text-gray-500">{business.name} · {sectorLabel(business.sector)}</p>
         </div>
         {!isBundle && <RunSegmentationButton />}
       </div>

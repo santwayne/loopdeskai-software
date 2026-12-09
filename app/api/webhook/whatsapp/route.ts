@@ -19,6 +19,7 @@ import { handleBirthdayReply } from "@/lib/birthday";
 import { parseReferral, referralLink } from "@/lib/loyalty";
 import { applyReferralOnJoin, ensureReferralCode } from "@/lib/loyalty-db";
 import { handleOwnerMessage, ownerCtxFor } from "@/lib/owner-assistant/assistant";
+import { businessPickedText, resolveStaffBusiness, staffLocationsFor } from "@/lib/staff-routing";
 
 /** Owner scanned a QR whose code no location has (an old print, or another app's QR). */
 const STRAY_JOIN_TEXT = (code: string) =>
@@ -73,7 +74,17 @@ const META_SAMPLE_PHONE_NUMBER_IDS = ["123456123"];
  *     Regulars itself, or a tool sending through the hub (Loyvexa dealers)
  *  3. the shared-number business this phone is already a customer of
  */
-async function routeShared(from: string, text?: string): Promise<{ location: LocWithBusiness; owner: boolean } | null> {
+type Routed = {
+  location: LocWithBusiness;
+  owner: boolean;
+  /** Staff of several businesses: ask which one (nothing else happens with this message). */
+  ask?: string;
+  /** They just answered which business: confirm it, then run this earlier message. */
+  picked?: boolean;
+  replay?: string | null;
+};
+
+async function routeShared(from: string, text?: string): Promise<Routed | null> {
   const countries = sharedCountries();
   const phones = [from, `+${from}`];
   const onShared = { whatsappPhoneNumberId: null } as const;
@@ -84,25 +95,18 @@ async function routeShared(from: string, text?: string): Promise<{ location: Loc
     if (joined) return { location: joined, owner: false };
   }
 
-  // Owners in any country can get their brief from the shared number
-  // (lib/whatsapp-send.ts ownerWhatsAppSender), so their replies route here too.
-  const settings = await prisma.growthSettings.findFirst({
-    where: { ownerPhone: { in: phones }, enabled: true },
-    include: { business: { include: { locations: { where: onShared, orderBy: { createdAt: "asc" }, take: 1 } } } },
-  });
-  const ownerLoc = settings?.business.locations[0]
-    ?? (await prisma.location.findFirst({ where: { ...onShared, ownerNotifyPhone: { in: phones } } }));
-  if (ownerLoc) {
-    const location = await prisma.location.findUnique({ where: { id: ownerLoc.id }, include: { business: true } });
-    if (location) return { location, owner: true };
+  // The owner of a business on the shared number (brief replies, approvals) —
+  // owners in any country get their brief from it (lib/whatsapp-send.ts
+  // ownerWhatsAppSender) — or one of its managers ("add Rahul 98…").
+  // Dogra bug 1 (Dec 2026): a phone that is staff of SEVERAL businesses is
+  // asked which one, instead of silently using the first the database returns.
+  const staff = await staffLocationsFor(phones);
+  if (staff.length === 1) return { location: staff[0], owner: true };
+  if (staff.length > 1) {
+    const pick = await resolveStaffBusiness(from, staff, text);
+    if (pick.kind === "ask") return { location: pick.location, owner: true, ask: pick.question };
+    return { location: pick.location, owner: true, picked: pick.picked, replay: pick.replay };
   }
-  // A manager (Dashboard → Team saves their mobile as digits).
-  const manager = await prisma.user.findFirst({
-    where: { role: "MANAGER", phone: { in: phones }, managedBusiness: { status: "ACTIVE" } },
-    select: { managedBusiness: { select: { locations: { where: onShared, orderBy: { createdAt: "asc" }, take: 1, include: { business: true } } } } },
-  });
-  const managerLoc = manager?.managedBusiness?.locations[0];
-  if (managerLoc) return { location: managerLoc, owner: true };
 
   const lastOut = await prisma.message.findFirst({
     where: { channel: "WHATSAPP", direction: "OUTBOUND", customer: { phone: from }, location: onShared },
@@ -198,7 +202,7 @@ export async function POST(req: NextRequest) {
       const contactsByWaId = new Map((value.contacts ?? []).map((c) => [c.wa_id, c.profile?.name]));
 
       for (const message of value.messages) {
-        const text = message.text?.body ?? message.button?.text ?? message.interactive?.button_reply?.title;
+        let text = message.text?.body ?? message.button?.text ?? message.interactive?.button_reply?.title;
         let location: LocWithBusiness | null = ownLocation;
         let fromOwner = false;
         if (isShared) {
@@ -208,6 +212,17 @@ export async function POST(req: NextRequest) {
           if (!location) {
             await logEvent({ source: "WHATSAPP", level: "WARN", message: "Message on the shared number from someone no business has contacted (they must scan a business's QR first, so we know which business they mean)", meta: { from: message.from, text: text?.slice(0, 80) ?? null } });
             continue;
+          }
+          if (routed?.ask) {
+            // Staff of several businesses: never guess (Dogra bug 1). Ask, and keep the message for after.
+            await sendOwnerWhatsApp(location.business, location, message.from, { text: routed.ask }).catch(() => false);
+            await logEvent({ source: "WHATSAPP", level: "INFO", message: "Phone is staff of several businesses — asked which one", meta: { from: message.from } });
+            continue;
+          }
+          if (routed?.picked) {
+            await sendOwnerWhatsApp(location.business, location, message.from, { text: businessPickedText(location.business.name) }).catch(() => false);
+            if (!routed.replay) continue;
+            text = routed.replay; // run the message they sent before we asked
           }
         }
         if (!location) continue;

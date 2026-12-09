@@ -1,3 +1,4 @@
+import { sectorDefaults } from "@/lib/sector-profile";
 import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/auth";
 import { isPlaceholderPhone, normalizePhone, toE164 } from "@/lib/phone";
@@ -54,6 +55,9 @@ export async function createBundleOwner(input: NewOwnerInput) {
           // on (Restaurant Bundle); the owner can switch them off in Settings.
           // (Testing bug 4: a counter bill gave no points because loyalty was off.)
           ...(input.sector === "RESTAURANT" ? { autoFeedback: true, autoBirthday: true, loyaltyEnabled: true } : {}),
+          // Industry loyalty defaults (photographer: 1 pt/₹100, Gold ₹50k, VIP ₹1.5L — Dogra bug 6).
+          ...sectorDefaults(input.sector),
+          ...(input.sector === "PHOTOGRAPHER" ? { loyaltyEnabled: true } : {}),
           // Every business needs at least one Location to connect WhatsApp
           // to (see Location model) — auto-create one named after the
           // business itself so a single-outlet signup needs no extra step.

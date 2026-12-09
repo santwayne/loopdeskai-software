@@ -2,8 +2,9 @@
 // Strings (SQLite has no native enum type) — these types are the source of
 // truth for valid values, enforced at the API boundary via zod.
 
-export type Sector = "SALON" | "GYM" | "CLINIC" | "RETAIL" | "RESTAURANT" | "HOME_SERVICES" | "MANUFACTURER" | "OTHER";
-export const SECTORS: Sector[] = ["SALON", "GYM", "CLINIC", "RETAIL", "RESTAURANT", "HOME_SERVICES", "MANUFACTURER", "OTHER"];
+// PHOTOGRAPHER (photographer / studio) added Dec 2026 for Dogra Photography (bug 5).
+export type Sector = "SALON" | "GYM" | "CLINIC" | "RETAIL" | "RESTAURANT" | "HOME_SERVICES" | "MANUFACTURER" | "PHOTOGRAPHER" | "OTHER";
+export const SECTORS: Sector[] = ["SALON", "GYM", "CLINIC", "RETAIL", "RESTAURANT", "HOME_SERVICES", "MANUFACTURER", "PHOTOGRAPHER", "OTHER"];
 
 export type Segment = "NEW" | "REGULAR" | "AT_RISK" | "HIGH_SPENDER" | "DORMANT";
 export const SEGMENTS: Segment[] = ["NEW", "REGULAR", "AT_RISK", "HIGH_SPENDER", "DORMANT"];

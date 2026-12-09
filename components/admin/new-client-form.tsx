@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { BUNDLE_PLANS, BUNDLE_PLAN_IDS } from "@/lib/hub/plans";
 import { SECTORS } from "@/lib/types";
+import { sectorLabel } from "@/lib/sector-profile";
 
 type ToolResult = { tool: string; ok: boolean; error?: string; skipped?: string };
 
@@ -64,7 +65,7 @@ export function NewClientForm({ customBundles }: { customBundles: { id: string; 
         <label className="text-sm">Owner mobile (optional)<input value={f.phone} onChange={set("phone")} className={input} placeholder="+91 98765 43210" /></label>
         <label className="text-sm">Password (blank = random, shown once)<input type="text" minLength={8} value={f.password} onChange={set("password")} className={input} autoComplete="new-password" /></label>
         <label className="text-sm">Sector
-          <select value={f.sector} onChange={set("sector")} className={input}>{SECTORS.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ").toLowerCase()}</option>)}</select>
+          <select value={f.sector} onChange={set("sector")} className={input}>{SECTORS.map((s) => <option key={s} value={s}>{sectorLabel(s)}</option>)}</select>
         </label>
         <label className="text-sm">Country
           <select value={f.country} onChange={set("country")} className={input}><option value="IN">India</option><option value="CA">Canada</option></select>
