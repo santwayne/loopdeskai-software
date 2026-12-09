@@ -10,6 +10,7 @@ import { productFitsSector, toolsForSector } from "@/lib/hub/catalog-rules";
 import { TOOL_NAMES } from "@/lib/brand";
 import { ownerChannel } from "@/lib/growth/brief";
 import { ONLINE_PAYMENTS } from "@/lib/hub/customer-plans";
+import { isPhotographer } from "@/lib/sector-profile";
 
 const HUB_MSG: Record<string, string> = {
   "not-in-plan": "That tool isn't part of your plan. Upgrade on the Billing page to add it.",
@@ -53,12 +54,13 @@ export async function HubHome({ business, hubMessage }: { business: Business; hu
   const s = await getSettings(business);
   const regularsPages = await regularsPagesFor(business);
   const since = new Date(Date.now() - 7 * DAY);
-  const [accounts, waiting, won, events, locations] = await Promise.all([
+  const [accounts, waiting, won, events, locations, newCustomers] = await Promise.all([
     prisma.toolAccount.findMany({ where: { businessId: business.id } }),
     prisma.growthAction.count({ where: { businessId: business.id, status: "PROPOSED" } }),
     prisma.growthAction.findMany({ where: { businessId: business.id, outcome: "WON", outcomeAt: { gte: since } }, select: { outcomeValue: true } }),
     prisma.growthEvent.groupBy({ by: ["type"], where: { businessId: business.id, occurredAt: { gte: since } }, _count: true }),
     prisma.location.findMany({ where: { businessId: business.id }, orderBy: { createdAt: "asc" } }),
+    prisma.customer.count({ where: { businessId: business.id, firstSeenAt: { gte: since } } }),
   ]);
   // Ticked only when the plan can really reach a real number (bugs B2/B14:
   // a dummy +19876543210 with no texting number used to show as done).
@@ -111,7 +113,10 @@ export async function HubHome({ business, hubMessage }: { business: Business; hu
       </div>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard label="Calls answered, 7 days" value={count("CALL_ANSWERED", "CALLBACK_ANSWERED")} hint={`${count("CALL_MISSED")} missed`} />
+        {/* Dogra bug 3: the calls tile only when Calls (WayneRing) is in the plan. */}
+        {plan.tools.includes("WAYNERING")
+          ? <StatCard label="Calls answered, 7 days" value={count("CALL_ANSWERED", "CALLBACK_ANSWERED")} hint={`${count("CALL_MISSED")} missed`} />
+          : <StatCard label="New customers, 7 days" value={newCustomers} />}
         {plan.growthManager ? <StatCard label="Waiting for your OK" value={waiting} hint={`Approve in ${TOOL_NAMES.growth} or reply to the morning text`} /> : <StatCard label="Messages in, 7 days" value={count("MESSAGE_IN")} />}
         {plan.growthManager ? <StatCard label="Revenue influenced, 7 days" value={money(s, won.reduce((t, r) => t + (r.outcomeValue ?? 0), 0))} hint={`${won.length} wins`} /> : <StatCard label="Bookings, 7 days" value={count("BOOKING")} />}
         {plan.tools.includes("FIELD_SERVICE") ? <StatCard label="Jobs done, 7 days" value={count("JOB_DONE")} hint={`${count("QUOTE_ACCEPTED")} quotes accepted`} /> : <StatCard label="New Google reviews, 7 days" value={count("REVIEW_RECEIVED")} />}
@@ -155,7 +160,9 @@ export async function HubHome({ business, hubMessage }: { business: Business; hu
             : t === "SEHAT_SAATHI" ? [{ href: "/api/hub/open/sehat-saathi", label: "Open Sehat Saathi ↗", external: true }, { href: "/api/hub/open/sehat-saathi?page=flags", label: "Urgent flags ↗", external: true }]
             : [{ href: "/api/hub/open/video?page=make", label: "Make an ad ↗", external: true }, { href: "/dashboard/growth", label: "Reel ideas" }];
           const note = t === "GMB" && ready && !gmb.connected ? "Open it to connect your Google listing" : t === "WAYNERING" && ready && wr.phoneNumber ? wr.phoneNumber : TOOL_META[t].ownerLogin ? null : "Run for you by our team";
-          return <Tile key={t} name={TOOL_META[t].name} blurb={TOOL_META[t].blurb} status={st} note={note} links={ready || !TOOL_META[t].ownerLogin ? links : []} />;
+          // Dogra bug L6: for a photographer Loyvexa is a referral-partner programme, not dealer loyalty.
+          const blurb = t === "LOYVEXA" && isPhotographer(business.sector) ? "Referral partner rewards: points to wedding planners and venues for every booking, UPI payouts" : TOOL_META[t].blurb;
+          return <Tile key={t} name={TOOL_META[t].name} blurb={blurb} status={st} note={note} links={ready || !TOOL_META[t].ownerLogin ? links : []} />;
         })}
         {manual.map(({ product, setup }) => {
           const st = !live || setup?.status === "PAUSED" ? { label: "Paused", tone: "bg-gray-100 text-gray-600" }

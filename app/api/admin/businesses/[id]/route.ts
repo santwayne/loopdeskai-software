@@ -1,3 +1,5 @@
+import { sectorDefaults } from "@/lib/sector-profile";
+import { runSegmentationForBusiness } from "@/lib/run-segmentation";
 import { NextRequest, NextResponse } from "next/server";
 import { withoutDeliverySecrets } from "@/lib/delivery/view";
 import { z } from "zod";
@@ -15,6 +17,7 @@ const updateSchema = z.object({
   atRiskAfterDaysOverride: z.number().int().positive().nullable().optional(),
   dormantAfterDaysOverride: z.number().int().positive().nullable().optional(),
   establishedVisitCountOverride: z.number().int().positive().nullable().optional(),
+  highSpenderSpendOverride: z.number().int().positive().nullable().optional(),
   // WayneRing AI Front Desk plan + SMS allowance (C$0.05 per SMS over the limit).
   frontDeskPlan: z.enum(FRONT_DESK_PLANS as [string, ...string[]]).nullable().optional(),
   smsMonthlyLimit: z.number().int().min(0).nullable().optional(),
@@ -54,10 +57,16 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (data.frontDeskPlan && data.smsMonthlyLimit === undefined && !business.messageLimitsByAdmin) {
     data.smsMonthlyLimit = FRONT_DESK_SMS_LIMIT[data.frontDeskPlan as FrontDeskPlan];
   }
+  // Moving a business to an industry with its own loyalty defaults (photographer:
+  // Gold ₹50,000 / VIP ₹1,50,000) sets them, unless the owner already changed them.
+  const sectorData = data.sector && data.sector !== business.sector && business.tierGoldSpend === 5000 && business.tierVipSpend === 15000 && business.pointsPer100 === 5
+    ? sectorDefaults(data.sector)
+    : {};
   const updated = await prisma.business.update({
     where: { id: params.id },
-    data,
+    data: { ...sectorData, ...data },
   });
+  if (data.sector && data.sector !== business.sector) await runSegmentationForBusiness(business.id).catch(() => null);
   // Tell the connected tools about the new business type (the GMB tool uses it for posts).
   if (data.sector && data.sector !== business.sector && business.bundleStatus === "ACTIVE") {
     await provisionBusiness(business.id).catch(() => []);

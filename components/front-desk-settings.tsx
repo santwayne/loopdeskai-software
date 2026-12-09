@@ -12,6 +12,8 @@ import type { Business, Location } from "@prisma/client";
 export function FrontDeskSettings({ business, locations }: { business: Business; locations: Location[] }) {
   const router = useRouter();
   const [msg, setMsg] = useState<string | null>(null);
+  // Dogra bug 7: a photographer's customers make bookings, not bills.
+  const bill = business.sector === "PHOTOGRAPHER" ? "booking" : "bill";
 
   async function patchBusiness(data: Record<string, unknown>) {
     const res = await fetch("/api/business", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
@@ -34,17 +36,18 @@ export function FrontDeskSettings({ business, locations }: { business: Business;
           Default channel
           <select defaultValue={business.defaultChannel} onChange={(e) => patchBusiness({ defaultChannel: e.target.value })}
             className="rounded-input border border-control px-2 py-1">
-            <option value="SMS">SMS (Canada)</option>
+            {/* Dogra bug 7: WhatsApp first; SMS texting numbers exist only for Canada / US. */}
             <option value="WHATSAPP">WhatsApp</option>
+            <option value="SMS" disabled={business.country === "IN" && business.defaultChannel !== "SMS"}>SMS (Canada / US only)</option>
           </select>
         </label>
         <label className="flex items-center gap-2">
           Country
           <select defaultValue={business.country} onChange={(e) => patchBusiness({ country: e.target.value })}
             className="rounded-input border border-control px-2 py-1">
+            <option value="IN">India</option>
             <option value="CA">Canada</option>
             <option value="US">United States</option>
-            <option value="IN">India</option>
           </select>
         </label>
         <label className="flex items-center gap-2">
@@ -58,7 +61,7 @@ export function FrontDeskSettings({ business, locations }: { business: Business;
         <h3 className="font-medium">Ratings and birthdays</h3>
         <label className="flex items-start gap-2">
           <input type="checkbox" className="mt-1" defaultChecked={business.autoFeedback} onChange={(e) => patchBusiness({ autoFeedback: e.target.checked })} />
-          <span>Ask for a 1–5 rating 1–2 hours after each bill. 4–5 stars get your Google (and Zomato) review link; 1–3 stars come only to you on WhatsApp, never to a public page. Replaces the review request above.</span>
+          <span>Ask for a 1–5 rating 1–2 hours after each {bill}. 4–5 stars get your Google{business.sector === "RESTAURANT" ? " (and Zomato)" : ""} review link; 1–3 stars come only to you on WhatsApp, never to a public page. Replaces the review request above.</span>
         </label>
         <label className="flex items-start gap-2">
           <input type="checkbox" className="mt-1" defaultChecked={business.autoBirthday} onChange={(e) => patchBusiness({ autoBirthday: e.target.checked })} />
@@ -66,7 +69,7 @@ export function FrontDeskSettings({ business, locations }: { business: Business;
         </label>
         <label className="block">
           <span className="text-gray-600">Birthday treat</span>
-          <input defaultValue={business.birthdayOfferText ?? ""} maxLength={120} placeholder="a free dessert with any order on your birthday week"
+          <input defaultValue={business.birthdayOfferText ?? ""} maxLength={120} placeholder={business.sector === "PHOTOGRAPHER" ? "10 extra edited photos free on a birthday shoot this month" : business.sector === "RESTAURANT" ? "a free dessert with any order on your birthday week" : "a small free gift on your birthday week"}
             onBlur={(e) => patchBusiness({ birthdayOfferText: e.target.value.trim() || null })}
             className="mt-1 w-full rounded-input border border-control px-3 py-2" />
         </label>
@@ -74,7 +77,10 @@ export function FrontDeskSettings({ business, locations }: { business: Business;
 
       <LoyaltySettings business={business} patch={patchBusiness} />
 
-      {locations.map((l) => <LocationSms key={l.id} location={l} />)}
+      {business.country === "IN" && business.defaultChannel === "SMS" && (
+        <p className="rounded-card border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">This business is in India but texts by SMS. SMS numbers are only for Canada / US — switch the default channel to WhatsApp.</p>
+      )}
+      {locations.map((l) => <LocationSms key={l.id} location={l} sector={business.sector} />)}
 
       <CsvImport locations={locations} country={business.country} />
       <Winback />
@@ -84,6 +90,7 @@ export function FrontDeskSettings({ business, locations }: { business: Business;
 
 /** Points, tiers, wallet, referrals and the monthly ₹ report (Restaurant Bundle). */
 function LoyaltySettings({ business, patch }: { business: Business; patch: (d: Record<string, unknown>) => Promise<void> }) {
+  const bill = business.sector === "PHOTOGRAPHER" ? "booking" : "bill";
   const num = (k: keyof Business, label: string, hint: string, scale = 1) => (
     <label className="block">
       <span className="text-gray-600">{label}</span>
@@ -98,16 +105,16 @@ function LoyaltySettings({ business, patch }: { business: Business; patch: (d: R
       <h3 className="font-medium">Loyalty</h3>
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-1" defaultChecked={business.loyaltyEnabled} onChange={(e) => patch({ loyaltyEnabled: e.target.checked })} />
-        <span>Points on every bill, Silver / Gold / VIP tiers, prepaid wallet and friend referrals. Points and wallet are used at the Counter with a WhatsApp code. Gold earns 1.25×, VIP 1.5×.</span>
+        <span>Points on every {bill}, Silver / Gold / VIP tiers, prepaid wallet and friend referrals. Points and wallet are used at the Counter with a WhatsApp code. Gold earns 1.25×, VIP 1.5×.</span>
       </label>
       <div className="grid gap-3 md:grid-cols-4">
-        {num("pointsPer100", "Points per ₹100", "on each bill")}
+        {num("pointsPer100", "Points per ₹100", `on each ${bill}`)}
         {num("pointValuePaise", "₹ value of 1 point", "e.g. 1 = ₹1", 100)}
         {num("minRedeemPoints", "Minimum points to use", "per redeem")}
-        {num("pointsExpiryDays", "Points lapse after (days)", "with no bill; 0 = never")}
+        {num("pointsExpiryDays", "Points lapse after (days)", `with no ${bill}; 0 = never`)}
         {num("tierGoldSpend", "Gold from (₹ / year)", "spend in the last 365 days")}
         {num("tierVipSpend", "VIP from (₹ / year)", "spend in the last 365 days")}
-        {num("referralRewardPoints", "Referral points", "each, on the friend's first bill")}
+        {num("referralRewardPoints", "Referral points", `each, on the friend's first ${bill}`)}
       </div>
       <label className="flex items-center gap-2">
         <input type="checkbox" defaultChecked={business.monthlyReport} onChange={(e) => patch({ monthlyReport: e.target.checked })} />
@@ -117,7 +124,9 @@ function LoyaltySettings({ business, patch }: { business: Business; patch: (d: R
   );
 }
 
-function LocationSms({ location }: { location: Location }) {
+function LocationSms({ location, sector }: { location: Location; sector: string }) {
+  const restaurant = sector.toUpperCase() === "RESTAURANT";
+  const photographer = sector.toUpperCase() === "PHOTOGRAPHER";
   const router = useRouter();
   const [form, setForm] = useState({
     smsSenderName: location.smsSenderName ?? "",
@@ -154,11 +163,12 @@ function LocationSms({ location }: { location: Location }) {
         </span>
       </div>
       <div className="grid gap-3 md:grid-cols-2">
-        {field("smsSenderName", "Sender name (starts every text)", "Maple HVAC")}
-        {field("ownerNotifyPhone", "Forward customer replies to", "+14165550123")}
-        {field("bookingUrl", "Booking link", "https://cal.com/maple-hvac")}
+        {field("smsSenderName", "Sender name (starts every text)", photographer ? "Dogra Photography" : "Maple HVAC")}
+        {field("ownerNotifyPhone", "Forward customer replies to", location.ownerNotifyPhone ? "" : "+919876543210")}
+        {field("bookingUrl", photographer ? "Shoot booking link" : "Booking link", "https://cal.com/your-business")}
         {field("googleReviewUrl", "Google review link", "https://g.page/r/…/review")}
-        {field("zomatoUrl", "Zomato page (restaurants, optional)", "https://www.zomato.com/ludhiana/…")}
+        {/* Dogra bug 7: Zomato only for restaurants. */}
+        {restaurant && field("zomatoUrl", "Zomato page (optional)", "https://www.zomato.com/ludhiana/…")}
       </div>
       <div className="flex items-center gap-3">
         <button className="rounded-full bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-800">Save</button>

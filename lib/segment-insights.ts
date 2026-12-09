@@ -68,6 +68,7 @@ function thing(sector?: string | null) {
     case "RESTAURANT": return "meal";
     case "CLINIC": return "check-up";
     case "HOME_SERVICES": return "service visit";
+    case "PHOTOGRAPHER": return "shoot";
     default: return "purchase";
   }
 }

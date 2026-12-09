@@ -1,5 +1,17 @@
 import { prisma } from "@/lib/prisma";
-import { computeSegment, computeSpendPercentileThreshold, DEFAULT_THRESHOLDS } from "@/lib/segmentation";
+import type { Business } from "@prisma/client";
+import { computeSegment, computeSpendPercentileThreshold, DEFAULT_THRESHOLDS, type SegmentationThresholds } from "@/lib/segmentation";
+import { sectorProfile } from "@/lib/sector-profile";
+
+/** The business's thresholds: super-admin overrides, else sector / platform defaults. */
+export function thresholdsFor(business: Pick<Business, "atRiskAfterDaysOverride" | "dormantAfterDaysOverride" | "establishedVisitCountOverride" | "highSpenderSpendOverride" | "sector">): SegmentationThresholds {
+  return {
+    atRiskAfterDays: business.atRiskAfterDaysOverride ?? DEFAULT_THRESHOLDS.atRiskAfterDays,
+    dormantAfterDays: business.dormantAfterDaysOverride ?? DEFAULT_THRESHOLDS.dormantAfterDays,
+    establishedVisitCount: business.establishedVisitCountOverride ?? DEFAULT_THRESHOLDS.establishedVisitCount,
+    highSpenderSpend: business.highSpenderSpendOverride ?? sectorProfile(business.sector).highSpenderSpend,
+  };
+}
 
 /**
  * Recomputes the segment for every customer of a business. Called after
@@ -16,12 +28,7 @@ export async function runSegmentationForBusiness(businessId: string) {
 
   // A super admin can override any of these per business (see /admin);
   // null means "use the platform default".
-  const thresholds = {
-    atRiskAfterDays: business.atRiskAfterDaysOverride ?? DEFAULT_THRESHOLDS.atRiskAfterDays,
-    dormantAfterDays: business.dormantAfterDaysOverride ?? DEFAULT_THRESHOLDS.dormantAfterDays,
-    establishedVisitCount:
-      business.establishedVisitCountOverride ?? DEFAULT_THRESHOLDS.establishedVisitCount,
-  };
+  const thresholds = thresholdsFor(business);
 
   const updates = customers.map((c) => {
     const segment = computeSegment(
@@ -55,3 +62,4 @@ export async function runSegmentationForCustomer(customerId: string) {
   const customer = await prisma.customer.findUniqueOrThrow({ where: { id: customerId } });
   return runSegmentationForBusiness(customer.businessId);
 }
+

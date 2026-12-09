@@ -23,6 +23,14 @@ export type SegmentationThresholds = {
   dormantAfterDays: number;
   /** Minimum visits to be considered an established (non-new) customer. */
   establishedVisitCount: number;
+  /**
+   * Total spend that alone makes a customer HIGH_SPENDER, however few visits
+   * and however few customers the business has (Dogra bug 6, Dec 2026: a
+   * photographer's ₹12,500 booking stayed "New" because the top-20% rule
+   * needs 5+ paying customers, and photographers' clients come once a year).
+   * Null/0 = off.
+   */
+  highSpenderSpend?: number | null;
 };
 
 export const DEFAULT_THRESHOLDS: SegmentationThresholds = {
@@ -51,6 +59,10 @@ export function computeSegment(
 
   if (recencyDays > thresholds.dormantAfterDays) {
     return "DORMANT";
+  }
+
+  if (thresholds.highSpenderSpend && stats.totalSpend >= thresholds.highSpenderSpend) {
+    return "HIGH_SPENDER";
   }
 
   if (

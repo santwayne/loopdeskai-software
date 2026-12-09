@@ -70,19 +70,31 @@ export function businessTools(b: { customBundleId: string | null; bundleTools: s
 export const DEALER_TOOLS: Tool[] = ["KORVO", "LOYVEXA"];
 export const DEALER_PRODUCT_KEYS = ["korvo", "loyvexa"];
 const DEALER_SECTORS = new Set(["MANUFACTURER", "RETAIL", "OTHER"]);
+/**
+ * Loyvexa also works as a referral-partner programme for a photographer
+ * (wedding planners, venues and decorators who send bookings) — Dogra, Dec
+ * 2026. Korvo (distributor app with Tally) never does.
+ */
+const LOYVEXA_EXTRA_SECTORS = new Set(["PHOTOGRAPHER"]);
 
 export function sectorShowsDealerTools(sector: string | null | undefined) {
   return DEALER_SECTORS.has((sector ?? "").toUpperCase());
 }
 
+function toolFitsSector(tool: string, sector: string | null | undefined) {
+  if (sectorShowsDealerTools(sector)) return true;
+  if (tool.toUpperCase() === "LOYVEXA") return LOYVEXA_EXTRA_SECTORS.has((sector ?? "").toUpperCase());
+  return !DEALER_TOOLS.includes(tool.toUpperCase() as Tool);
+}
+
 /** The tools whose tiles a business of this sector sees on its home page. */
 export function toolsForSector(tools: Tool[], sector: string | null | undefined): Tool[] {
-  return sectorShowsDealerTools(sector) ? tools : tools.filter((t) => !DEALER_TOOLS.includes(t));
+  return tools.filter((t) => toolFitsSector(t, sector));
 }
 
 /** Same rule for catalog products (by key), e.g. manual set-ups. */
 export function productFitsSector(productKey: string, sector: string | null | undefined) {
-  return sectorShowsDealerTools(sector) || !DEALER_PRODUCT_KEYS.includes(productKey);
+  return toolFitsSector(productKey, sector);
 }
 
 /**

@@ -11,6 +11,8 @@
  * lib/feedback.ts and lib/birthday.ts do the reads and sends.
  */
 
+import { PHOTOGRAPHER_OFFER_TEMPLATES } from "@/lib/sector-profile";
+
 // ── Words ────────────────────────────────────────────────────────────────
 export type SectorTerms = {
   visit: string; visits: string; totalSpend: string; avgValue: string;
@@ -31,7 +33,13 @@ export function isRestaurant(sector: string | null | undefined) {
   return (sector ?? "").toUpperCase() === "RESTAURANT";
 }
 
+const PHOTOGRAPHER: SectorTerms = {
+  visit: "Booking", visits: "Bookings", totalSpend: "Total bookings", avgValue: "Avg booking value",
+  booking: "Shoot booking", service: "Shoot / package", winbackExample: "Anniversary shoot pe 15% off — is mahine date book karein!",
+};
+
 export function termsForSector(sector: string | null | undefined): SectorTerms {
+  if ((sector ?? "").toUpperCase() === "PHOTOGRAPHER") return PHOTOGRAPHER;
   return isRestaurant(sector) ? RESTAURANT : GENERAL;
 }
 
@@ -47,6 +55,7 @@ export const RESTAURANT_OFFER_TEMPLATES: OfferTemplate[] = [
 ];
 
 export function offerTemplatesFor(sector: string | null | undefined): OfferTemplate[] {
+  if ((sector ?? "").toUpperCase() === "PHOTOGRAPHER") return PHOTOGRAPHER_OFFER_TEMPLATES;
   return isRestaurant(sector) ? RESTAURANT_OFFER_TEMPLATES : [];
 }
 

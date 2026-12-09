@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { BundleCheckout } from "@/components/bundle-checkout";
 import { RENEWAL_REMINDER_WINDOW_DAYS } from "@/lib/billing";
 import { BUNDLE_PLANS, GRACE_DAYS, currencyFor, isBundlePlan } from "@/lib/hub/plans";
-import { ONLINE_PAYMENTS, bundleKey, customerPlans, planLabel } from "@/lib/hub/customer-plans";
+import { ONLINE_PAYMENTS, bundlePlan, customerPlans, planLabel, showPlanPicker, type CustomerPlan } from "@/lib/hub/customer-plans";
 import { PlanRequest } from "@/components/plan-request";
 import type { Business } from "@prisma/client";
 
@@ -120,22 +120,37 @@ export default async function BillingPage() {
   );
 }
 
-/** Billing without online payment: the plan, its dates, and a plan request our team activates. */
+/** Billing without online payment: the client's own plan and its dates; our team activates and changes plans. */
 async function ManualBilling({ business }: { business: Business }) {
+  const picker = showPlanPicker(business);
   const [bundles, payments, custom] = await Promise.all([
-    prisma.bundle.findMany({
-      where: { active: true, showToCustomers: true }, orderBy: { name: "asc" },
-      include: { items: { include: { product: { select: { name: true, description: true, connect: true, active: true, sortOrder: true } } } } },
-    }),
+    // The full list only for an account with no plan yet (Dogra bug 2).
+    picker
+      ? prisma.bundle.findMany({
+          where: { active: true, showToCustomers: true }, orderBy: { name: "asc" },
+          include: { items: { include: { product: { select: { name: true, description: true, connect: true, active: true, sortOrder: true } } } } },
+        })
+      : Promise.resolve([]),
     prisma.payment.findMany({ where: { businessId: business.id, kind: "BUNDLE", status: "PAID" }, orderBy: { createdAt: "desc" }, take: 12 }),
-    business.customBundleId ? prisma.bundle.findUnique({ where: { id: business.customBundleId }, select: { name: true } }) : null,
+    business.customBundleId
+      ? prisma.bundle.findUnique({
+          where: { id: business.customBundleId },
+          include: { items: { include: { product: { select: { name: true, description: true, connect: true, active: true, sortOrder: true } } } } },
+        })
+      : null,
   ]);
   const plans = customerPlans(bundles);
-  const currentKey = business.customBundleId ? bundleKey(business.customBundleId) : business.frontDeskPlan ?? "GROW";
-  const currentName = custom?.name ?? (isBundlePlan(business.frontDeskPlan) ? BUNDLE_PLANS[business.frontDeskPlan].name : null);
+  // The client's own plan: their custom bundle (even if it isn't on the public list) or a built-in plan.
+  const own: CustomerPlan | null = custom
+    ? bundlePlan(custom)
+    : isBundlePlan(business.frontDeskPlan)
+      ? customerPlans([]).find((p) => p.key === business.frontDeskPlan) ?? null
+      : null;
+  const currency = currencyFor(business.country);
+  const price = own?.price[currency] ?? null;
   const until = business.bundlePaidUntil;
   const days = until ? Math.ceil((until.getTime() - Date.now()) / 86400000) : null;
-  const requested = planLabel(business.planRequest, plans);
+  const requested = picker ? planLabel(business.planRequest, plans) : null;
   const active = business.bundleStatus === "ACTIVE";
   return (
     <div className="space-y-6">
@@ -144,21 +159,28 @@ async function ManualBilling({ business }: { business: Business }) {
         <p className="text-sm text-gray-500">Your plan is activated by our team. No card or online payment is needed here.</p>
       </div>
       <div className="rounded-card border border-gray-200 bg-white p-5 text-sm">
-        <p className="font-medium">{currentName ?? "No plan yet"}</p>
+        <p className="font-medium">{own?.name ?? "No plan yet"}</p>
+        {price != null && <p className="text-gray-600">{currency === "INR" ? `₹${price.toLocaleString("en-IN")}` : `C$${price}`} / {own?.per ?? "month"}</p>}
         {active && until && <p className="text-gray-600">Active until {formatDate(until, business.country)}.</p>}
         {active && days !== null && days <= RENEWAL_REMINDER_WINDOW_DAYS && (
           <p className="mt-1 text-amber-700">{days <= 0 ? `It ended ${-days} day(s) ago — tools pause ${GRACE_DAYS} days after the end date.` : `It ends in ${days} day(s). Our team will contact you to renew.`}</p>
         )}
         {business.bundleStatus === "PENDING_PAYMENT" && <p className="text-amber-700">Waiting for activation. Our team will call you, confirm the details and switch everything on.</p>}
-        {business.bundleStatus === "LAPSED" && <p className="text-red-700">Your plan has ended and your tools are paused. Nothing has been deleted. Ask below and our team will reactivate it.</p>}
+        {business.bundleStatus === "LAPSED" && <p className="text-red-700">Your plan has ended and your tools are paused. Nothing has been deleted. Message your account manager and our team will reactivate it.</p>}
+        {own && own.features.length > 0 && (
+          <ul className="mt-3 list-disc space-y-0.5 pl-5 text-gray-600">{own.features.map((f) => <li key={f}>{f}</li>)}</ul>
+        )}
+        {own && <p className="mt-3 text-gray-500">To add a tool or change your plan, message your account manager.</p>}
         {requested && business.planRequestedAt && (
           <p className="mt-2 text-gray-600">You asked for <span className="font-medium">{requested}</span> on {formatDate(business.planRequestedAt, business.country)}. Our team will activate it.</p>
         )}
       </div>
-      <div>
-        <h2 className="mb-2 text-lg font-semibold">{active ? "Change plan" : "Choose your plan"}</h2>
-        <PlanRequest plans={plans} current={business.planRequest ?? currentKey} currency={currencyFor(business.country)} label={active ? "Ask to switch to this plan" : "Ask our team to activate this plan"} />
-      </div>
+      {picker && (
+        <div>
+          <h2 className="mb-2 text-lg font-semibold">Choose your plan</h2>
+          <PlanRequest plans={plans} current={business.planRequest ?? "GROW"} currency={currency} label="Ask our team to activate this plan" />
+        </div>
+      )}
       {payments.length > 0 && (
         <div className="overflow-x-auto rounded-card border border-gray-200 bg-white">
           <table className="w-full min-w-[480px] text-sm">

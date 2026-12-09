@@ -6,6 +6,7 @@ import { gmb, videoStudio, wayneRing } from "@/lib/growth/connectors";
 import { writeCopy, type CopyRequest } from "@/lib/growth/copy";
 import { DAY, autonomyFor, getSettings, isoWeek, localParts, money, parseJson } from "@/lib/growth/settings";
 import { HAS_REAL_PHONE } from "@/lib/instagram-shared";
+import { sectorProfile } from "@/lib/sector-profile";
 import { WEEKDAYS, isRestaurant, restaurantWinbackTitle, slowDayOffer, slowestWeekday } from "@/lib/restaurant";
 import {
   ACTION_LABEL, ACTION_TYPES, BASE_WIN_RATE, CONVERSION_EVENTS, CUSTOMER_CONTACT, GOAL_WEIGHT, HANDLED_EVENTS,
@@ -224,9 +225,8 @@ async function findCandidates(business: Business & { locations: Location[] }, s:
       type: "PROMO_REEL", title: restaurant ? "Make a 15-second dish Reel for this slow week" : "Make a 15-second promo Reel for this slow week",
       reason: `Bookings this week (${thisWeek}) are behind last week (${lastWeek}).`,
       value: s.avgJobValue, dedupeKey: `REEL:${week}`,
-      payload: restaurant
-        ? { name: `${business.name} — dish reel ${week}`, brief: `15-second vertical food reel for ${business.name}: close-ups of the best-selling dishes and drinks, steam and pours, warm lighting, ends with "Order today".`, overlay: "Order today" }
-        : { name: `${business.name} — slow week promo ${week}`, brief: `15-second vertical promo for ${business.name}. Friendly, local, ends with "Book today".`, overlay: "Book today" },
+      // Reel idea by industry (Dogra bug 5: a photographer gets a wedding-moments reel, not a generic promo).
+      payload: { name: `${business.name} — ${restaurant ? "dish reel" : "slow week promo"} ${week}`, ...sectorProfile(business.sector).reel(business.name) },
     });
   }
 

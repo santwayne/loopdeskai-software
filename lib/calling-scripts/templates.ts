@@ -147,7 +147,18 @@ const GENERIC_SCRIPTS: ScriptTemplate[] = [
   },
 ];
 
+// Photographer / studio (Dogra, Dec 2026): customers book once or twice a
+// year (wedding, pre-wedding, baby shoot), so the calls are about the next occasion.
+const PHOTOGRAPHER_SCRIPTS: ScriptTemplate[] = [
+  { segment: "AT_RISK", title: "Next shoot check-in", content: "Namaste {{customerName}} ji, main {{businessName}} se baat kar raha hoon. Aapki shoot ({{lastVisitDate}}) ki photos kaisi lagi? Family mein koi function, anniversary ya baby shoot aane wala ho to bataiye, hum date pehle se rakh lenge." },
+  { segment: "DORMANT", title: "Anniversary / family shoot offer", content: "Namaste {{customerName}} ji, {{businessName}} se baat kar raha hoon. Kaafi time ho gaya! Is mahine anniversary ya family shoot pe hum aapke liye special offer rakh rahe hain — interested honge?" },
+  { segment: "HIGH_SPENDER", title: "Top client thank-you", content: "Namaste {{customerName}} ji, {{businessName}} se baat kar raha hoon. Aap humare khaas clients mein se hain, dhanyavaad! Agar kisi dost ya rishtedaar ki shaadi ho to humein refer kariye — aapke liye ek gift hamari taraf se." },
+  { segment: "REGULAR", title: "Regular client check-in", content: "Namaste {{customerName}} ji, {{businessName}} se baat kar raha hoon. Hamesha humein yaad rakhne ke liye shukriya! Agli shoot ya album ke liye kuch chahiye ho to bataiye." },
+  { segment: "NEW", title: "Thank-you after the shoot", content: "Namaste {{customerName}} ji, {{businessName}} se baat kar raha hoon. Aapki booking ({{lastVisitDate}}) ke liye dhanyavaad — umeed hai shoot achi rahi. Album ya photos ke baare mein koi feedback ho to zaroor bataiye." },
+];
+
 const LIBRARY: Record<Sector, ScriptTemplate[]> = {
+  PHOTOGRAPHER: PHOTOGRAPHER_SCRIPTS,
   CLINIC: CLINIC_SCRIPTS,
   SALON: SALON_SCRIPTS,
   RESTAURANT: RESTAURANT_SCRIPTS,

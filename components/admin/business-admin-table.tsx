@@ -3,6 +3,7 @@
 import { Fragment, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PLANS, SECTORS } from "@/lib/types";
+import { sectorLabel } from "@/lib/sector-profile";
 
 export type AdminBusinessRow = {
   id: string;
@@ -18,6 +19,7 @@ export type AdminBusinessRow = {
   atRiskAfterDaysOverride: number | null;
   dormantAfterDaysOverride: number | null;
   establishedVisitCountOverride: number | null;
+  highSpenderSpendOverride?: number | null;
   owner: { name: string; email: string };
   _count: { customers: number; callLogs: number; locations: number };
   smsMonthlyLimit?: number | null;
@@ -80,7 +82,7 @@ export function BusinessAdminTable({ businesses, showPlan = true }: { businesses
                     aria-label="Business type"
                     title="Business type — the Google profile tool writes posts for this type"
                   >
-                    {SECTORS.map((sct) => <option key={sct} value={sct}>{sct.replace("_", " ").toLowerCase()}</option>)}
+                    {SECTORS.map((sct) => <option key={sct} value={sct}>{sectorLabel(sct)}</option>)}
                   </select>
                 </td>
                 <td className="px-4 py-3">
@@ -190,6 +192,7 @@ function ThresholdForm({
   const [established, setEstablished] = useState(
     business.establishedVisitCountOverride?.toString() ?? ""
   );
+  const [highSpend, setHighSpend] = useState(business.highSpenderSpendOverride?.toString() ?? "");
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -197,6 +200,7 @@ function ThresholdForm({
       atRiskAfterDaysOverride: atRisk ? Number(atRisk) : null,
       dormantAfterDaysOverride: dormant ? Number(dormant) : null,
       establishedVisitCountOverride: established ? Number(established) : null,
+      highSpenderSpendOverride: highSpend ? Number(highSpend) : null,
     });
   }
 
@@ -204,11 +208,13 @@ function ThresholdForm({
     <form onSubmit={submit} className="flex flex-wrap items-end gap-4">
       <p className="w-full text-xs text-gray-500">
         Platform default: at-risk after 30 days, dormant after 60 days, 3+ visits to count as
-        established. Blank = use default.
+        established. High spender: top 20% by spend, or total spend at or above the ₹ amount
+        (photographers default ₹10,000). Blank = use default.
       </p>
       <Field label="At-risk after (days)" value={atRisk} onChange={setAtRisk} />
       <Field label="Dormant after (days)" value={dormant} onChange={setDormant} />
       <Field label="Established visit count" value={established} onChange={setEstablished} />
+      <Field label="High spender from (₹ total)" value={highSpend} onChange={setHighSpend} />
       <button
         type="submit"
         disabled={saving}

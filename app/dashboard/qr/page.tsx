@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentBusiness } from "@/lib/session";
 import { cleanTag, ensureJoinCode, joinText, qrTargetFor, smsJoinLink, whatsappJoinLink } from "@/lib/onboarding";
 import { PrintButton } from "@/components/print-button";
+import { sectorProfile } from "@/lib/sector-profile";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +34,7 @@ export default async function QrPage({ searchParams }: { searchParams: { tag?: s
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">QR codes</h1>
           <p className="mt-1 max-w-2xl text-sm text-gray-600">
-            Put these at the counter, on tables or on the bill. A customer scans, presses Send, and joins your list with their
+            Put these {sectorProfile(business.sector).qrWhere}. A customer scans, presses Send, and joins your list with their
             permission for offers. No app, no form.
           </p>
         </div>
@@ -41,7 +42,7 @@ export default async function QrPage({ searchParams }: { searchParams: { tag?: s
       </div>
 
       <form className="flex flex-wrap items-center gap-2 text-sm print:hidden">
-        <label htmlFor="tag" className="text-gray-600">Tag (optional, e.g. a table or a stylist):</label>
+        <label htmlFor="tag" className="text-gray-600">Tag (optional, e.g. {business.sector === "PHOTOGRAPHER" ? "STUDIO or ALBUM" : "a table or a stylist"}):</label>
         <input id="tag" name="tag" defaultValue={tag ?? ""} placeholder="T5" className="w-32 rounded-input border border-control px-3 py-1.5" />
         <button className="rounded-full border border-control bg-white px-3 py-1.5 font-medium hover:bg-gray-50">Make QR</button>
         {tag && <a href="/dashboard/qr" className="text-brand-700 hover:text-brand-800">Clear tag</a>}
