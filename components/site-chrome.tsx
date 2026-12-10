@@ -3,10 +3,10 @@ import { BUNDLE_NAME } from "@/lib/brand";
 
 /**
  * The website's header and footer, on the app's public pages (log in, sign
- * up, password reset), so moving between loopdeskai.wayneesolutions.com and
+ * up, password reset), so moving between loopdeskai.com and
  * the app feels like one site. Website links use NEXT_PUBLIC_WEBSITE_URL.
  */
-const SITE = (process.env.NEXT_PUBLIC_WEBSITE_URL || "https://loopdeskai.wayneesolutions.com").replace(/\/+$/, "");
+const SITE = (process.env.NEXT_PUBLIC_WEBSITE_URL || "https://loopdeskai.com").replace(/\/+$/, "");
 const page = (p: string) => `${SITE}/${p}`;
 
 const NAV: [string, string][] = [

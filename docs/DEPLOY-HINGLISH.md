@@ -1,7 +1,7 @@
 # Loopdesk AI (Regulars pages ke saath) — Deployment guide (Hinglish)
 
 Repo: `santwayne/loopdeskai-software` · Branch: `main`
-Live: https://app.loopdeskai.wayneesolutions.com
+Live: https://portal.loopdeskai.com
 Server: apna alag AWS EC2 (Ubuntu), user `ubuntu`, login EC2 Instance Connect se.
 
 | Cheez | Kahan hai |
@@ -51,7 +51,7 @@ Dhyan rakho:
 ```bash
 pm2 status loopdesk                       # status "online" hona chahiye
 pm2 logs loopdesk --lines 50 --nostream   # koi laal error nahi
-curl -s -o /dev/null -w "%{http_code}\n" https://app.loopdeskai.wayneesolutions.com/login   # 200
+curl -s -o /dev/null -w "%{http_code}\n" https://portal.loopdeskai.com/login   # 200
 ```
 
 Phir browser me:

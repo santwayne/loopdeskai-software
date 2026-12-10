@@ -113,7 +113,7 @@ pm2 restart <loopdesk app> --update-env
 ```
 Crontab mein jodo:
 ```
-*/15 * * * * curl -s -H "Authorization: Bearer $CRON_SECRET" https://app.loopdeskai.wayneesolutions.com/api/cron/owner-assistant >/dev/null
+*/15 * * * * curl -s -H "Authorization: Bearer $CRON_SECRET" https://portal.loopdeskai.com/api/cron/owner-assistant >/dev/null
 ```
 `.env` check karo (values chat mein mat bhejna): `APP_URL` public https, `ANTHROPIC_API_KEY`, `WAYNE_ADS_API_URL`, `HUB_SECRET_WAYNE_ADS`, `GMB_API_URL`, `GMB_SERVICE_EMAIL`, `GMB_SERVICE_PASSWORD`.
 
@@ -121,7 +121,7 @@ Crontab mein jodo:
 ```
 git pull origin main && npm ci   # backend folder
 ```
-`.env` mein `HUB_API_URL=https://app.loopdeskai.wayneesolutions.com` daalo, restart. Meta app ka WhatsApp webhook **sirf Loopdesk** pe rahe.
+`.env` mein `HUB_API_URL=https://portal.loopdeskai.com` daalo, restart. Meta app ka WhatsApp webhook **sirf Loopdesk** pe rahe.
 
 **Templates:** Loopdesk Admin → WhatsApp templates → submit. Approve hone tak window ke bahar wale messages nahi jaayenge.
 

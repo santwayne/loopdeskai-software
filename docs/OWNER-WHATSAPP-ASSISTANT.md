@@ -42,7 +42,7 @@ Ek akela "na" sirf 6 ghante tak naye ask pe lagta hai; usse purana ho toh woh su
 1. `git pull` → `npm ci` → `npx prisma db push` (3 naye tables: OwnerAsk, OwnerChat, Poster; purana data waise hi) → build → `pm2 restart`.
 2. Crontab mein har 15 minute (review alerts + 48 ghante purane asks expire):
    ```
-   */15 * * * * curl -s -H "Authorization: Bearer $CRON_SECRET" https://app.loopdeskai.wayneesolutions.com/api/cron/owner-assistant >/dev/null
+   */15 * * * * curl -s -H "Authorization: Bearer $CRON_SECRET" https://portal.loopdeskai.com/api/cron/owner-assistant >/dev/null
    ```
 3. Admin → WhatsApp templates se naye templates Meta ko bhejo: `owner_review_reply` (English + Hinglish) aur Ads ke 4 (`loopdesk_ads_alert`, `loopdesk_ads_preview`, `loopdesk_ads_report`, `loopdesk_ads_update`).
 4. `APP_URL` public https hona chahiye: Google aur Facebook poster `APP_URL/api/media/posters/<id>.png` se download karte hain.
@@ -50,7 +50,7 @@ Ek akela "na" sirf 6 ghante tak naye ask pe lagta hai; usse purana ho toh woh su
 6. Owner ka mobile Growth AI → Settings (ya login mobile / "Forward customer replies to") mein hona chahiye. Assistant sirf owner ke number se chalta hai.
 
 ## Deploy (Wayne Ads Manager, alag PR)
-- `.env` mein `HUB_API_URL=https://app.loopdeskai.wayneesolutions.com`, restart.
+- `.env` mein `HUB_API_URL=https://portal.loopdeskai.com`, restart.
 - Meta app ka WhatsApp webhook sirf Loopdesk pe rahe.
 
 ## Abhi ki seemayein
