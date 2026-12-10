@@ -116,6 +116,19 @@ model Business {
   /// Instagram DMs → booking add-on (sold on top of the plan, switched on by
   /// a super admin in Admin → Businesses). See lib/instagram.ts.
   instagramAddon    Boolean @default(false)
+
+  // ── Brand kit (Dec 2026): what every poster the assistant makes carries ──
+  /// Main brand colour, "#D32B31". Null = the sector's theme.
+  brandPrimary   String?
+  /// Second colour (text panel), "#2B2B2B". Null = charcoal.
+  brandSecondary String?
+  /// Logo (OfferMedia id, PNG/JPG). The owner can also send it on WhatsApp with the caption "logo".
+  brandLogoMediaId String?
+  /// Public contact shown on posters (never the owner's private number unless typed here).
+  brandPhone     String?
+  brandWebsite   String?
+  /// Instagram handle without @.
+  brandInstagram String?
   /// FrontDeskPlan: ANSWER | ANSWER_RETURN | GROW (null = not a Front Desk client).
   frontDeskPlan     String?
   /// Included outgoing SMS segments per calendar month (null = no limit set).
@@ -992,6 +1005,13 @@ model OfferMedia {
   size       Int
   data       Bytes
   offers     Offer[]
+  /// Sent by the owner on WhatsApp (the assistant's photo batch, bug 10 Dec 2026).
+  fromOwnerChat Boolean @default(false)
+  /// Pixel size (images), for the low-quality warning.
+  width      Int?
+  height     Int?
+  /// JSON {"x":0.5,"y":0.3,"top":0.1}: where the faces are (0–1), so posters crop around them.
+  focus      String?
   createdAt  DateTime @default(now())
 
   @@index([businessId, createdAt])
@@ -1179,6 +1199,13 @@ model OwnerChat {
   /// A photo the owner just sent (OfferMedia id), used for the next post / poster.
   lastPhotoId    String?
   lastPhotoAt    DateTime?
+  /// Photos the owner sent after this moment are the current batch (used by the next post / offer).
+  photosSince    DateTime?
+  /// Caption on one photo of an album: read once the whole album has arrived.
+  pendingCaption String?
+  /// A Google post asked for while Google Profile isn't connected: JSON intent, waiting for "Sirf poster" / "Cancel".
+  pendingPost    String?
+  pendingPostAt  DateTime?
   updatedAt      DateTime  @updatedAt
 }
 
@@ -1199,6 +1226,10 @@ model Poster {
   theme      String   @default("SUNSET")
   /// The owner's photo behind the words (OfferMedia id), optional.
   photoId    String?
+  /// All photos on the poster (JSON array of OfferMedia ids, 1–2 used). photoId = the first.
+  photoIds   String   @default("[]")
+  /// Language of the words: en | hinglish (one language per poster).
+  language   String   @default("en")
   createdAt  DateTime @default(now())
 
   @@index([businessId, createdAt])

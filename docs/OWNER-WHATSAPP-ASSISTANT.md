@@ -11,7 +11,8 @@ Code: `lib/owner-assistant/`. Webhook: `app/api/webhook/whatsapp/route.ts`. Test
 | `help` / `menu` | Saare commands ki list |
 | "is hafte kitne customers aaye?", "offers ka result?", "ads ka result?", "aaj ka hisaab", "is mahine ka report" | Customers (kul, naye, regular / door hote ja rahe), offers (kitne gaye, 14 din mein kitne wapas aaye, kitne ₹ ka bill), ratings, Google reviews pending, Facebook/Instagram ads (kharch, leads, cost per lead) |
 | "purane customers ko 20% off ka offer bhejo" | AI offer likhta hai → preview (kisko, kitne log, kab) → **Haan** = contact hours mein chala jaata hai |
-| Photo bhejo, phir "Google post banao: Saturday live music" | GMB ka AI post likhta hai + AI poster (owner ki photo background mein) → preview photo ke saath → **Haan** = Google pe post, poster ke saath |
+| Photo(s) bhejo, phir "Google post banao: Saturday live music" | GMB ka AI post likhta hai + poster (brand kit: logo, colours, contact; 2 photos tak, chehron ke around crop) → preview → **Haan** = Google pe post, poster ke saath. Google Profile juda na ho toh pehle poochta hai "sirf poster banau?" |
+| Photo "logo" caption ke saath | Brand kit ka logo ban jaata hai |
 | "iska ad banao ₹500 roz" | Wayne Ads Manager usi post/poster se ad draft banata hai, bas lead type aur location poochta hai, preview → **Haan, launch karo** |
 | "IELTS coaching ka ad banao Model Town 15000" | Naya ad (Ads Manager ka WhatsApp Mode) |
 | "pending reviews" | Jo Google reviews jawab ka intezaar kar rahe hain |
@@ -54,6 +55,6 @@ Ek akela "na" sirf 6 ghante tak naye ask pe lagta hai; usse purana ho toh woh su
 - Meta app ka WhatsApp webhook sirf Loopdesk pe rahe.
 
 ## Abhi ki seemayein
-- Poster humara design hai (AI ke shabd, owner ki photo, 5 colour themes). AI se nayi tasveer banana (image generation) abhi nahi hai.
+- Poster humara design hai (AI ke shabd, owner ki photos, brand kit). Fixes 10 Dec 2026: `docs/HANDOVER-2026-12-10-owner-assistant-bug-list.md`. AI se nayi tasveer banana (image generation) abhi nahi hai.
 - Video/reel abhi bhi team review karke post karti hai (pehle jaisa).
 - Review alert utni jaldi aata hai jitni jaldi GMB Manager Google se reviews sync karta hai, phir 15 minute ke andar.

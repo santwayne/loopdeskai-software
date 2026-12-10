@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { logEvent } from "@/lib/logger";
 import { bundleLive } from "@/lib/hub/plans";
 import { businessTools } from "@/lib/hub/catalog-rules";
-import { getSettings } from "@/lib/growth/settings";
+import { getSettings, localParts, ownerQuietHour, ownerTimezone } from "@/lib/growth/settings";
 import { gmb, type GmbReview } from "@/lib/growth/connectors";
 import { ownerLang } from "@/lib/owner-assistant/intent";
 import type { ReviewAskPayload } from "@/lib/owner-assistant/messages";
@@ -44,6 +44,8 @@ export async function sendNewReviewAsks(now = new Date()) {
       if (!fresh.length) continue;
       const to = await ownerTarget(business);
       if (!to) continue;
+      // Never at night (bug 10 Dec 2026): the review waits for the next run after 7 am.
+      if (ownerQuietHour(localParts(now, ownerTimezone(s, to, business.country)).hour)) continue;
       const lang = ownerLang(business.country, s.messageLanguage);
       for (const r of fresh) {
         const reply = (r.ai_draft_reply || (await gmb.draftReply(s, r.id).catch(() => "")) || "").trim();

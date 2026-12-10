@@ -6,7 +6,7 @@ import { businessTools } from "@/lib/hub/catalog-rules";
 import { forwardInbound, waDigits } from "@/lib/hub/tool-whatsapp";
 import { getSettings } from "@/lib/growth/settings";
 import { gmb } from "@/lib/growth/connectors";
-import { askClaude, cleanOfferText, inventedNumbers, parseJsonObject, rewriteOffer } from "@/lib/offer-ai";
+import { askClaude, askClaudeImage, cleanOfferText, inventedNumbers, parseJsonObject, rewriteOffer } from "@/lib/offer-ai";
 import { countAudience, createOffer, ownerPhones } from "@/lib/offers";
 import { graphSend, ownerWhatsAppSender, sendTemplateWithFallback, textMessage } from "@/lib/whatsapp-send";
 import { windowOpen } from "@/lib/whatsapp-sender";
@@ -20,10 +20,12 @@ import {
   segmentsFrom, type Intent, type OwnerLang,
 } from "@/lib/owner-assistant/intent";
 import {
-  askButtons, offerAskText, postAskText, reviewAskText, reviewTemplateParams, statsText,
+  askButtons, gmbMissingButtons, gmbMissingText, lowResLine, offerAskText, postAskText, reviewAskText, reviewTemplateParams, statsText,
   type AskKind, type OfferAskPayload, type PostAskPayload, type ReviewAskPayload, type StatsNumbers,
 } from "@/lib/owner-assistant/messages";
-import { cleanPosterWords, pickTheme, posterPrompt, posterUrl, type PosterWords } from "@/lib/owner-assistant/poster";
+import { BRAND_THEME, cleanPosterWords, parsePhotoIds, POSTER_MAX_PHOTOS, posterPrompt, posterUrl, wishTheme, type PosterWords } from "@/lib/owner-assistant/poster";
+import { cleanPostText, postStyleRules, posterLanguage, type CopyLang } from "@/lib/owner-assistant/copy";
+import { focusFromFaces, imageSize, isLowRes } from "@/lib/owner-assistant/image";
 import { adFromPost, adsConnected, adsSummary, AdsError } from "@/lib/owner-assistant/ads";
 
 /**
@@ -41,6 +43,19 @@ import { adFromPost, adsConnected, adsSummary, AdsError } from "@/lib/owner-assi
 
 export const ASK_TTL_MS = 48 * 60 * 60 * 1000;
 const PHOTO_TTL_MS = 60 * 60 * 1000;
+/**
+ * Photos sent together (a WhatsApp album) arrive as separate messages a
+ * second or two apart. Each waits this long; only the last one answers, once,
+ * for the whole batch (bug 10 Dec 2026: "Photo mil gayi 👍" twice).
+ */
+export const PHOTO_DEBOUNCE_MS = Number(process.env.OWNER_PHOTO_DEBOUNCE_MS || 5000);
+/** "Haan, poster banao" after the Google-not-connected question stays valid this long. */
+const PENDING_POST_MS = 30 * 60 * 1000;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** The owner asked for Google (not only a poster): "Google post", "GMB", "post banao". */
+export const wantsGoogle = (text: string | null | undefined) => /\b(google|gmb)\b|\bpost\b/i.test(text ?? "");
+/** Caption that marks a photo as the business logo. */
+export const isLogoCaption = (text: string | null | undefined) => /^\s*(logo|mera logo|my logo|brand logo|ye logo hai|this is my logo)\s*[.!]?\s*$/i.test(text ?? "");
 /** A bare "na" goes to the latest ask only if it is this fresh (else the morning plan's "no" = skip). */
 const FRESH_ASK_MS = 6 * 60 * 60 * 1000;
 const POST_FOR_AD_MS = 7 * 24 * 60 * 60 * 1000;
@@ -60,6 +75,8 @@ export type OwnerCtx = {
   /** The number the owner wrote to: a location id, or null for the shared number. */
   viaLocationId: string | null;
   now: Date;
+  /** Set by the webhook: another photo from the owner comes later in the same delivery. */
+  morePhotosFollow?: boolean;
 };
 
 const json = <T>(s: string): T => JSON.parse(s) as T;
@@ -177,7 +194,7 @@ export async function presentAsk(business: Business, location: Location | null, 
   }
   if (kind === "GOOGLE_POST") {
     const p = json<PostAskPayload>(ask.payload);
-    return sendOwner(business, location, to, { body: postAskText(lang, ask.no, p), buttons: askButtons(lang, ask.id, kind), imageUrl: p.posterUrl }, now);
+    return sendOwner(business, location, to, { body: postAskText(lang, ask.no, p), buttons: askButtons(lang, ask.id, kind, p.toGoogle), imageUrl: p.posterUrl }, now);
   }
   const p = json<OfferAskPayload>(ask.payload);
   const photo = p.photoId ? `${(process.env.APP_URL ?? "").replace(/\/$/, "")}/api/media/offers/${p.photoId}` : null;
@@ -275,18 +292,24 @@ async function applyEdit(ctx: OwnerCtx, ask: OwnerAsk, change: string, lang: Own
   if (kind === "GOOGLE_POST") {
     const p = json<PostAskPayload>(ask.payload);
     const old = p.posterId ? await prisma.poster.findUnique({ where: { id: p.posterId } }) : null;
-    const words = await writePosterWords(business, s.messageLanguage, p.brief, p.body, change, old ? { headline: old.headline, subline: old.subline, badge: old.badge, footer: old.footer } : null);
+    const posterLang = posterLanguage(change, old?.language);
+    const words = await writePosterWords(business, posterLang, p.brief, p.body, change, old ? { headline: old.headline, subline: old.subline, badge: old.badge, footer: old.footer } : null);
+    const capLang = captionLang(s.messageLanguage);
     const r = await askClaude(business.id, [
-      `Rewrite this Google Business post for "${business.name}" with the owner's change. Max 1200 characters, friendly, ${s.messageLanguage === "en" ? "English" : "simple English or Hinglish (Roman letters)"}. Don't invent prices, dates or offers the owner didn't give.`,
+      `Rewrite this Google Business post for "${business.name}" with the owner's change. Don't invent prices, dates or offers the owner didn't give.`,
+      postStyleRules(capLang),
+      /\b(formal|respect|izzat|aap)\b/i.test(change) ? "The owner wants it formal: polite aap form everywhere (chahte hain, karwaiye, uthaiye, kijiye)." : "",
       `Title: ${p.title}`, `Post: ${p.body}`, `Owner's change: ${change}`, 'Reply ONLY with JSON: {"title":"...","body":"..."}',
-    ].join("\n"), 700);
+    ].filter(Boolean).join("\n"), 700);
     const j = r.ok ? parseJsonObject(r.text) : null;
-    const body = typeof j?.body === "string" && j.body.trim().length > 10 && !inventedNumbers(j.body, p.body, change, p.brief).length ? j.body.trim().slice(0, 1500) : p.body;
-    const title = typeof j?.title === "string" && j.title.trim() ? j.title.trim().slice(0, 58) : p.title;
+    const raw = typeof j?.body === "string" && j.body.trim().length > 10 && !inventedNumbers(j.body, p.body, change, p.brief).length ? j.body.trim() : p.body;
+    const body = cleanPostText(raw, capLang);
+    const title = typeof j?.title === "string" && j.title.trim() ? cleanPostText(j.title.trim(), capLang, 58) : p.title;
+    const photoIds = old ? parsePhotoIds(old.photoIds, old.photoId) : [];
     const poster = await prisma.poster.create({
-      data: { businessId: business.id, ...words, theme: pickTheme(business.sector, change) !== pickTheme(business.sector) ? pickTheme(business.sector, change) : old?.theme ?? pickTheme(business.sector), photoId: old?.photoId ?? null },
+      data: { businessId: business.id, ...words, language: posterLang, theme: wishTheme(change) ?? old?.theme ?? BRAND_THEME, photoId: photoIds[0] ?? null, photoIds: JSON.stringify(photoIds) },
     });
-    return prisma.ownerAsk.update({ where: { id: ask.id }, data: { payload: JSON.stringify({ ...p, title, body, posterId: poster.id, posterUrl: posterUrl(poster.id) }) } });
+    return prisma.ownerAsk.update({ where: { id: ask.id }, data: { payload: JSON.stringify({ ...p, title, body, posterId: poster.id, posterUrl: posterUrl(poster.id), version: (p.version ?? 1) + 1 }) } });
   }
   const p = json<OfferAskPayload>(ask.payload);
   const segs = segmentsFrom(change);
@@ -306,24 +329,41 @@ async function applyEdit(ctx: OwnerCtx, ask: OwnerAsk, change: string, lang: Own
 
 // ── Making things ─────────────────────────────────────────────────────────
 
-async function writePosterWords(business: Business, language: string, brief: string, postText: string | null, change: string | null, current: PosterWords | null): Promise<PosterWords> {
+async function writePosterWords(business: Business, language: CopyLang, brief: string, postText: string | null, change: string | null, current: PosterWords | null): Promise<PosterWords> {
   const r = await askClaude(business.id, posterPrompt({ businessName: business.name, sector: business.sector, brief, postText, language, change, current }), 300);
   const j = r.ok ? parseJsonObject(r.text) : null;
-  const words = cleanPosterWords(j, current?.headline ?? brief.split(/[.:\n]/)[0]);
+  const words = cleanPosterWords(j, current?.headline ?? brief.split(/[.:\n]/)[0], language);
   // Nothing the owner didn't say: drop a badge / line with invented numbers.
   const src = [brief, postText ?? "", change ?? "", current ? JSON.stringify(current) : ""];
   if (inventedNumbers(words.badge, ...src).length) words.badge = "";
   if (inventedNumbers(words.subline, ...src).length) words.subline = "";
-  if (inventedNumbers(words.headline, ...src).length) words.headline = cleanPosterWords(null, brief.split(/[.:\n]/)[0]).headline;
-  if (inventedNumbers(words.footer, ...src).length) words.footer = "";
+  if (inventedNumbers(words.headline, ...src).length) words.headline = cleanPosterWords(null, brief.split(/[.:\n]/)[0], language).headline;
+  if (inventedNumbers(words.footer, ...src).length) words.footer = cleanPosterWords(null, "", language).footer;
   return words;
 }
 
-async function makePost(ctx: OwnerCtx, intent: Extract<Intent, { kind: "google_post" }>, lang: OwnerLang) {
+/** Caption language: the owner's chat language (Hinglish in India), else English. */
+const captionLang = (messageLanguage: string | null | undefined): CopyLang => (messageLanguage && messageLanguage !== "en" ? "hinglish" : "en");
+
+/** The photos the owner sent for the next post / offer (oldest first): this batch, at most an hour old. */
+async function photoBatch(businessId: string, now: Date) {
+  const chat = await prisma.ownerChat.findUnique({ where: { businessId } });
+  const since = new Date(Math.max(now.getTime() - PHOTO_TTL_MS, chat?.photosSince?.getTime() ?? 0));
+  return prisma.offerMedia.findMany({
+    where: { businessId, fromOwnerChat: true, kind: "IMAGE", createdAt: { gt: since } },
+    select: { id: true, width: true, height: true, createdAt: true }, orderBy: { createdAt: "asc" }, take: 10,
+  });
+}
+
+/** Photos used: the next post starts a new batch. */
+const clearPhotos = (businessId: string, now: Date) => prisma.ownerChat.update({ where: { businessId }, data: { photosSince: now, lastPhotoId: null, pendingCaption: null } });
+
+async function makePost(ctx: OwnerCtx, intent: Extract<Intent, { kind: "google_post" }>, lang: OwnerLang, opts: { posterOnly?: boolean } = {}) {
   const { business, now } = ctx;
   const s = await getSettings(business);
-  const toGoogle = await gmbReady(business);
+  const toGoogle = !opts.posterOnly && (await gmbReady(business));
   const postType: "update" | "offer" = intent.offer ? "offer" : "update";
+  const capLang = captionLang(s.messageLanguage);
   await reply(ctx, say(lang, "Bana raha hoon… 1 minute.", "On it… about a minute."));
   let title = "", body = "";
   if (toGoogle) {
@@ -332,29 +372,60 @@ async function makePost(ctx: OwnerCtx, intent: Extract<Intent, { kind: "google_p
   }
   if (!body) {
     const r = await askClaude(business.id, [
-      `Write a short Google Business post for "${business.name}", a local ${business.sector.toLowerCase()}, from the owner's words. Max 900 characters, friendly, ${s.messageLanguage === "en" ? "English" : "simple English or Hinglish (Roman letters)"}, end with a clear next step. Don't invent prices, dates or offers.`,
+      `Write a short Google Business post for "${business.name}", a local ${business.sector.toLowerCase().replace(/_/g, " ")}, from the owner's words. Don't invent prices, dates or offers.`,
+      postStyleRules(capLang),
       `Owner's words: ${intent.brief}`, 'Reply ONLY with JSON: {"title":"... (max 58 characters)","body":"..."}',
     ].join("\n"), 700);
     const j = r.ok ? parseJsonObject(r.text) : null;
     if (typeof j?.body === "string" && j.body.trim() && !inventedNumbers(j.body, intent.brief).length) { body = j.body.trim(); title = String(j.title ?? "").trim(); }
   }
   if (!body) body = intent.brief; // no AI: the owner's own words
-  const chat = await prisma.ownerChat.findUnique({ where: { businessId: business.id } });
-  const photoId = chat?.lastPhotoId && chat.lastPhotoAt && now.getTime() - chat.lastPhotoAt.getTime() < PHOTO_TTL_MS ? chat.lastPhotoId : null;
+  body = cleanPostText(body, capLang);
+  const photos = await photoBatch(business.id, now);
+  const used = photos.slice(0, POSTER_MAX_PHOTOS);
+  const small = used.find((ph) => isLowRes(ph.width, ph.height));
   let posterId: string | null = null;
   if (intent.poster) {
-    const words = await writePosterWords(business, s.messageLanguage, intent.brief, body, null, null);
-    const poster = await prisma.poster.create({ data: { businessId: business.id, ...words, theme: pickTheme(business.sector, intent.brief), photoId } });
+    const posterLang = posterLanguage(intent.brief, null);
+    const words = await writePosterWords(business, posterLang, intent.brief, body, null, null);
+    const poster = await prisma.poster.create({
+      data: { businessId: business.id, ...words, language: posterLang, theme: wishTheme(intent.brief) ?? BRAND_THEME, photoId: used[0]?.id ?? null, photoIds: JSON.stringify(used.map((ph) => ph.id)) },
+    });
     posterId = poster.id;
   }
   const loc = business.locations[0];
   const payload: PostAskPayload = {
-    brief: intent.brief, postType, title: cleanOfferText(title || intent.brief, 58), body: body.slice(0, 1500),
+    brief: intent.brief, postType, title: cleanPostText(cleanOfferText(title || intent.brief, 58), capLang, 58), body: body.slice(0, 1500),
     posterId, posterUrl: posterId ? posterUrl(posterId) : null, ctaUrl: loc?.bookingUrl ?? null, toGoogle,
+    version: 1, photosSent: photos.length, photosUsed: posterId ? used.length : 0,
+    lowRes: posterId && small ? `${small.width}×${small.height}` : null,
   };
   const { ask } = await createAsk(business.id, "GOOGLE_POST", payload, now);
-  if (photoId) await prisma.ownerChat.update({ where: { businessId: business.id }, data: { lastPhotoId: null } });
+  if (photos.length) await clearPhotos(business.id, now);
   await presentAsk(business, ctx.location, ctx.from, ask, lang, now);
+}
+
+/**
+ * "Google post banao" while Google Profile isn't connected: ask first
+ * (poster only, or not now) instead of making it and saying so at the end.
+ */
+async function askGmbMissing(ctx: OwnerCtx, intent: Extract<Intent, { kind: "google_post" }>, lang: OwnerLang) {
+  const { business, now } = ctx;
+  await prisma.ownerChat.update({ where: { businessId: business.id }, data: { pendingPost: JSON.stringify(intent), pendingPostAt: now } });
+  await reply(ctx, gmbMissingText(lang, liveTools(business).includes("GMB")), { buttons: gmbMissingButtons(lang) });
+}
+
+/** The owner's answer to the Google-not-connected question (button or "haan"/"na"). true = handled. */
+async function answerGmbMissing(ctx: OwnerCtx, yes: boolean, lang: OwnerLang) {
+  const { business, now } = ctx;
+  const chat = await prisma.ownerChat.findUnique({ where: { businessId: business.id } });
+  const fresh = chat?.pendingPost && chat.pendingPostAt && now.getTime() - chat.pendingPostAt.getTime() < PENDING_POST_MS;
+  await prisma.ownerChat.update({ where: { businessId: business.id }, data: { pendingPost: null, pendingPostAt: null } });
+  if (!fresh) { await reply(ctx, say(lang, "Ye sawaal purana ho gaya. Dobara likhiye, jaise \"poster banao: weekend offer\".", "That question has expired. Just ask again, e.g. \"make a poster: weekend offer\".")); return true; }
+  if (!yes) { await reply(ctx, say(lang, "Theek hai, kuch nahi banaya. Google Profile judte hi \"Google post banao …\" likhiye.", "OK, nothing made. Once Google Profile is connected, write \"make a Google post …\".")); return true; }
+  const intent = json<Extract<Intent, { kind: "google_post" }>>(chat!.pendingPost!);
+  await makePost(ctx, { ...intent, poster: true }, lang, { posterOnly: true });
+  return true;
 }
 
 async function makeOffer(ctx: OwnerCtx, intent: Extract<Intent, { kind: "create_offer" }>, lang: OwnerLang) {
@@ -367,11 +438,10 @@ async function makeOffer(ctx: OwnerCtx, intent: Extract<Intent, { kind: "create_
   const message = rw.ok ? rw.message : cleanOfferText(intent.brief);
   const title = rw.ok && rw.title ? rw.title : cleanOfferText(intent.discountPercent ? `${intent.discountPercent}% off` : intent.brief, 50);
   const audience = await countAudience(business, intent.segments, now);
-  const chat = await prisma.ownerChat.findUnique({ where: { businessId: business.id } });
-  const photoId = chat?.lastPhotoId && chat.lastPhotoAt && now.getTime() - chat.lastPhotoAt.getTime() < PHOTO_TTL_MS ? chat.lastPhotoId : null;
+  const photoId = (await photoBatch(business.id, now))[0]?.id ?? null;
   const payload: OfferAskPayload = { brief: intent.brief, title, message, discountPercent: intent.discountPercent, freebie: intent.freebie, segments: intent.segments, audience, photoId };
   const { ask } = await createAsk(business.id, "OFFER", payload, now);
-  if (photoId) await prisma.ownerChat.update({ where: { businessId: business.id }, data: { lastPhotoId: null } });
+  if (photoId) await clearPhotos(business.id, now);
   await presentAsk(business, ctx.location, ctx.from, ask, lang, now);
 }
 
@@ -458,7 +528,9 @@ export async function ownerStats(business: Biz, topic: "customers" | "offers" | 
 
 // ── Photos the owner sends ────────────────────────────────────────────────
 
-async function saveOwnerPhoto(ctx: OwnerCtx, mediaId: string): Promise<string | null> {
+type SavedPhoto = { id: string; createdAt: Date; width: number | null; height: number | null; mime: string; bytes: Uint8Array };
+
+async function saveOwnerPhoto(ctx: OwnerCtx, mediaId: string, opts: { forBatch: boolean }): Promise<SavedPhoto | null> {
   const sender = ownerWhatsAppSender(ctx.location, ctx.business);
   if (!sender) return null;
   const graph = `https://graph.facebook.com/${process.env.WHATSAPP_GRAPH_VERSION || "v21.0"}`;
@@ -471,13 +543,71 @@ async function saveOwnerPhoto(ctx: OwnerCtx, mediaId: string): Promise<string | 
     const mime = sniffMime(bytes);
     const ok = mime ? checkMedia(mime, bytes.length) : null;
     if (!mime || !ok?.ok || ok.kind !== "IMAGE") return null;
-    const m = await prisma.offerMedia.create({ data: { businessId: ctx.business.id, kind: "IMAGE", mimeType: mime, size: bytes.length, data: Buffer.from(bytes) } });
-    await prisma.ownerChat.update({ where: { businessId: ctx.business.id }, data: { lastPhotoId: m.id, lastPhotoAt: ctx.now } });
-    return m.id;
+    const size = imageSize(bytes);
+    const m = await prisma.offerMedia.create({
+      data: { businessId: ctx.business.id, kind: "IMAGE", mimeType: mime, size: bytes.length, data: Buffer.from(bytes), fromOwnerChat: opts.forBatch, width: size?.width ?? null, height: size?.height ?? null },
+      select: { id: true, createdAt: true },
+    });
+    if (opts.forBatch) await prisma.ownerChat.update({ where: { businessId: ctx.business.id }, data: { lastPhotoId: m.id, lastPhotoAt: ctx.now } });
+    return { id: m.id, createdAt: m.createdAt, width: size?.width ?? null, height: size?.height ?? null, mime, bytes };
   } catch (err) {
     await logEvent({ businessId: ctx.business.id, source: "WHATSAPP", level: "WARN", message: "Owner assistant: could not save the owner's photo", meta: { error: err instanceof Error ? err.message : String(err) } });
     return null;
   }
+}
+
+/**
+ * Where the faces are, so the poster crops around them and never puts words
+ * on them (bug: groom's head cut, badge on the bride's face). Claude reads
+ * the photo; without an AI key the poster keeps the upper part (DEFAULT_FOCUS).
+ */
+async function detectFocus(businessId: string, photo: SavedPhoto) {
+  const r = await askClaudeImage(businessId, [
+    "Find every human face in this photo.",
+    'Reply ONLY with JSON: {"faces":[{"x":0.41,"y":0.18,"w":0.12,"h":0.15}]} where x,y is the top-left corner and w,h the size of each face box, as fractions (0–1) of the photo width and height.',
+    'If there is no face, reply {"faces":[]}.',
+  ].join("\n"), { mime: photo.mime, data: photo.bytes }, 300);
+  const focus = r.ok ? focusFromFaces(parseJsonObject(r.text)) : null;
+  if (focus) await prisma.offerMedia.update({ where: { id: photo.id }, data: { focus: JSON.stringify(focus) } });
+}
+
+/** A photo (or an image sent as a Document) from the owner. true = handled. */
+async function handleOwnerPhoto(ctx: OwnerCtx, mediaId: string | undefined, lang: OwnerLang): Promise<boolean> {
+  const { business, text } = ctx;
+  if (isLogoCaption(text)) {
+    const logo = mediaId ? await saveOwnerPhoto(ctx, mediaId, { forBatch: false }) : null;
+    if (!logo) { await reply(ctx, say(lang, "Logo save nahi ho paaya (PNG/JPG, 5 MB tak bhejiye).", "Couldn't save the logo (send a PNG/JPG up to 5 MB).")); return true; }
+    await prisma.business.update({ where: { id: business.id }, data: { brandLogoMediaId: logo.id } });
+    await reply(ctx, say(lang, "✅ Logo save ho gaya. Ab har naye poster pe lagega.", "✅ Logo saved. It goes on every new poster."));
+    return true;
+  }
+  const saved = mediaId ? await saveOwnerPhoto(ctx, mediaId, { forBatch: true }) : null;
+  if (!saved) { await reply(ctx, say(lang, "Photo save nahi ho paayi (JPG/PNG, 5 MB tak bhejiye).", "Couldn't save that photo (send a JPG/PNG up to 5 MB).")); return true; }
+  // An album puts its caption on one photo only: keep it for the batch's single answer.
+  if (text) await prisma.ownerChat.update({ where: { businessId: business.id }, data: { pendingCaption: text.slice(0, 1000) } });
+  if (ctx.morePhotosFollow) { await detectFocus(business.id, saved).catch(() => undefined); return true; }
+  // Find the faces while the rest of the album arrives.
+  await Promise.all([detectFocus(business.id, saved).catch(() => undefined), sleep(PHOTO_DEBOUNCE_MS)]);
+  const newer = await prisma.offerMedia.count({ where: { businessId: business.id, fromOwnerChat: true, createdAt: { gt: saved.createdAt } } });
+  if (newer) return true; // a later photo of this batch answers for all of them
+  const chat = await prisma.ownerChat.findUnique({ where: { businessId: business.id } });
+  const caption = chat?.pendingCaption ?? null;
+  if (caption) await prisma.ownerChat.update({ where: { businessId: business.id }, data: { pendingCaption: null } });
+  const batchCtx = { ...ctx, text: caption, now: new Date() };
+  const intent = caption ? await classify(batchCtx, caption) : null;
+  if (intent && intent.kind !== "unknown" && (await runIntent(batchCtx, intent, lang))) return true;
+  const photos = await photoBatch(business.id, batchCtx.now);
+  const n = Math.max(1, photos.length);
+  const small = photos.find((ph) => isLowRes(ph.width, ph.height));
+  const lines = [
+    n === 1
+      ? say(lang, "Photo mil gayi 👍", "Got the photo 👍")
+      : say(lang, `${n} photos mil gayi 👍${n > POSTER_MAX_PHOTOS ? ` (poster pe pehli ${POSTER_MAX_PHOTOS} lagengi)` : " Dono poster pe lagengi."}`, `Got ${n} photos 👍${n > POSTER_MAX_PHOTOS ? ` (the poster uses the first ${POSTER_MAX_PHOTOS})` : " Both will go on the poster."}`),
+    ...(small ? [lowResLine(lang, `${small.width}×${small.height}`)] : []),
+    say(lang, "Inse kya banaun? Likhiye: \"poster banao: <kya likhna hai>\" ya \"offer bhejo: <offer>\".", "What should I make? Write: \"make a poster: <what to say>\" or \"send an offer: <offer>\"."),
+  ];
+  await sendOwner(business, ctx.location, ctx.from, { body: lines.join("\n") }, batchCtx.now);
+  return true;
 }
 
 // ── The router ────────────────────────────────────────────────────────────
@@ -502,7 +632,10 @@ async function runIntent(ctx: OwnerCtx, intent: Intent, lang: OwnerLang): Promis
       return true;
     }
     case "create_offer": await makeOffer(ctx, intent, lang); return true;
-    case "google_post": await makePost(ctx, intent, lang); return true;
+    case "google_post":
+      if (wantsGoogle(ctx.text) && !(await gmbReady(business))) await askGmbMissing(ctx, intent, lang);
+      else await makePost(ctx, intent, lang);
+      return true;
     case "ad_from_post": await adFromLastPost(ctx, intent.dailyBudget, lang); return true;
     case "create_ad": await startAdChat(ctx, lang); return true;
     case "reviews": {
@@ -525,11 +658,7 @@ export async function handleOwnerMessage(ctx: OwnerCtx, phase: "before-brief" | 
   const lang = await langFor(business);
 
   if (phase === "before-brief") {
-    const chat = await prisma.ownerChat.upsert({
-      where: { businessId: business.id },
-      create: { businessId: business.id, phone: ctx.from, lastInboundAt: now },
-      update: { phone: ctx.from, lastInboundAt: now },
-    });
+    const chat = await touchOwnerChat(business.id, ctx.from, now);
     const adsLive = hasAds(business);
     // 1. Ads Manager's own buttons (ad preview, alerts).
     if (isAdsButton(buttonId)) {
@@ -538,6 +667,7 @@ export async function handleOwnerMessage(ctx: OwnerCtx, phase: "before-brief" | 
       return true;
     }
     // 2. Our buttons.
+    if (buttonId === "ld:gmb:poster" || buttonId === "ld:gmb:cancel") return answerGmbMissing(ctx, buttonId === "ld:gmb:poster", lang);
     const btn = askFromButton(buttonId);
     if (btn) {
       const ask = await prisma.ownerAsk.findFirst({ where: { id: btn.askId, businessId: business.id } });
@@ -559,16 +689,17 @@ export async function handleOwnerMessage(ctx: OwnerCtx, phase: "before-brief" | 
         return true;
       }
     }
-    // 4. A photo: keep it for the next post / offer (a caption can say what to make).
+    // 4. A photo (or an image sent as a Document, uncompressed): keep it for the next post / offer.
     const type = String(ctx.raw.type ?? "");
-    if (type === "image") {
-      const mediaId = (ctx.raw.image as { id?: string } | undefined)?.id;
-      const saved = mediaId ? await saveOwnerPhoto(ctx, mediaId) : null;
-      if (!saved) { await reply(ctx, say(lang, "Photo save nahi ho paayi (JPG/PNG, 5 MB tak bhejiye).", "Couldn't save that photo (send a JPG/PNG up to 5 MB).")); return true; }
-      const intent = text ? await classify(ctx, text) : null;
-      if (intent && intent.kind !== "unknown" && (await runIntent(ctx, intent, lang))) return true;
-      await reply(ctx, say(lang, "Photo mil gayi 👍 Isse kya banaun? Likhiye: \"poster banao: <kya likhna hai>\" ya \"offer bhejo: <offer>\".", "Got the photo 👍 What should I make? Write: \"make a poster: <what to say>\" or \"send an offer: <offer>\"."));
-      return true;
+    const doc = ctx.raw.document as { id?: string; mime_type?: string } | undefined;
+    if (type === "image" || (type === "document" && /^image\//i.test(doc?.mime_type ?? ""))) {
+      const mediaId = type === "image" ? (ctx.raw.image as { id?: string } | undefined)?.id : doc?.id;
+      return handleOwnerPhoto(ctx, mediaId, lang);
+    }
+    // Typed answer to the Google-not-connected question.
+    if (chat.pendingPost && chat.pendingPostAt && now.getTime() - chat.pendingPostAt.getTime() < PENDING_POST_MS && text) {
+      const a = parseAskReply(text);
+      if ((a && a.no == null && a.decision !== "EDIT") || /^(sirf )?poster( banao| bana do)?$/i.test(text.trim())) return answerGmbMissing(ctx, !a || a.decision === "YES", lang);
     }
     // 5. "Badlo" was pressed: this message is the change.
     if (chat.editingAskId && text && !parseAskReply(text)) {
@@ -598,6 +729,35 @@ export async function handleOwnerMessage(ctx: OwnerCtx, phase: "before-brief" | 
   if (!text) return false;
   const intent = await classify(ctx, text);
   return runIntent(ctx, intent, lang);
+}
+
+/**
+ * The owner's chat row, safe when two messages arrive at once (an album of
+ * photos): the losing upsert hits the unique key, so it retries as an update
+ * (bug 10 Dec 2026: that error sent the owner the "Inbox" explanation).
+ */
+async function touchOwnerChat(businessId: string, phone: string, now: Date) {
+  try {
+    return await prisma.ownerChat.upsert({ where: { businessId }, create: { businessId, phone, lastInboundAt: now }, update: { phone, lastInboundAt: now } });
+  } catch (err) {
+    if (String((err as { code?: string })?.code) !== "P2002") throw err;
+    return prisma.ownerChat.update({ where: { businessId }, data: { phone, lastInboundAt: now } });
+  }
+}
+
+/**
+ * The owner wrote something the assistant didn't get (and no tool claimed
+ * it). Help, instead of the "your messages don't show in the Inbox" note,
+ * which confused owners (bug 10 Dec 2026).
+ */
+export async function replyNotUnderstood(ctx: OwnerCtx) {
+  const lang = await langFor(ctx.business);
+  const type = String(ctx.raw.type ?? "text");
+  const head = type === "text" || type === "interactive" || type === "button"
+    ? say(lang, "Ye samajh nahi aaya. Aap aise likh sakte hain:", "I didn't get that. You can write things like:")
+    : say(lang, "Abhi main photos aur text messages hi samajh sakta hoon. Aap aise likh sakte hain:", "For now I understand photos and text messages. You can write things like:");
+  const help = helpText(lang, { gmb: await gmbReady(ctx.business), ads: hasAds(ctx.business) }).split("\n").slice(1).join("\n");
+  return reply(ctx, `${head}\n${help}`);
 }
 
 /** Owner phone check + context for the webhook. null = not the owner. */

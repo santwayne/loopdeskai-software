@@ -9,6 +9,12 @@ export type ReviewAskPayload = { reviewId: string; reviewer: string | null; star
 export type PostAskPayload = {
   brief: string; postType: "update" | "offer"; title: string; body: string;
   posterId: string | null; posterUrl: string | null; ctaUrl: string | null; toGoogle: boolean;
+  /** 1 on the first preview, +1 on every "Badlo" (bug: still "#1" after a change). */
+  version?: number;
+  /** Photos the owner sent / put on the poster (bug: 2 sent, 1 used, no word about it). */
+  photosSent?: number; photosUsed?: number;
+  /** "640×480" when a photo is too small for a sharp poster. */
+  lowRes?: string | null;
 };
 export type OfferAskPayload = { brief: string; title: string; message: string; discountPercent: number | null; freebie: boolean; segments: Segment[]; audience: number; photoId: string | null };
 
@@ -44,19 +50,50 @@ export function reviewAskText(lang: OwnerLang, no: number, p: ReviewAskPayload) 
   ].join("\n");
 }
 
+/** "(#3)" on the first preview, "(#3 · version 2)" after a change. */
+export const askNo = (lang: OwnerLang, no: number, version?: number) => (version && version > 1 ? `(#${no} · ${say(lang, "version", "version")} ${version})` : `(#${no})`);
+
+export function lowResLine(lang: OwnerLang, size: string) {
+  return say(lang,
+    `⚠️ Photo chhoti hai (${size}), poster pe thodi blurry lag sakti hai. Saaf poster ke liye photo *Document* ki tarah bhejiye (WhatsApp tab compress nahi karta).`,
+    `⚠️ The photo is small (${size}), so it may look soft on the poster. For a sharp poster, send it as a *Document* (WhatsApp won't compress it).`);
+}
+
 export function postAskText(lang: OwnerLang, no: number, p: PostAskPayload) {
+  const sent = p.photosSent ?? 0, used = p.photosUsed ?? 0;
   return [
-    p.toGoogle ? say(lang, `*Google post ready hai* (#${no})`, `*Your Google post is ready* (#${no})`) : say(lang, `*Poster ready hai* (#${no})`, `*Your poster is ready* (#${no})`),
-    ...(p.posterUrl ? [say(lang, "Upar poster hai.", "The poster is above.")] : []),
+    p.toGoogle ? say(lang, `*Google post ready hai* ${askNo(lang, no, p.version)}`, `*Your Google post is ready* ${askNo(lang, no, p.version)}`) : say(lang, `*Poster ready hai* ${askNo(lang, no, p.version)}`, `*Your poster is ready* ${askNo(lang, no, p.version)}`),
+    ...(sent > used && used ? [say(lang, `Aapki ${sent} photos mein se ${used} poster pe lagi hain (ek poster pe 2 tak aati hain).`, `${used} of your ${sent} photos are on the poster (it fits up to 2).`)] : []),
+    ...(p.lowRes ? [lowResLine(lang, p.lowRes)] : []),
     "",
     ...(p.title ? [`*${p.title}*`] : []),
     p.body,
     "",
     p.toGoogle
-      ? say(lang, "Haan = Google pe post. Badlo = jo badalna ho likhiye (jaise \"blue colour\", \"20% likho\"). Na = cancel.", "Yes = post on Google. Change = tell me what to change (e.g. \"blue colours\"). No = cancel.")
-      : say(lang, "Google Profile abhi juda nahi hai, isliye ye sirf poster hai. Haan = save karke ad/offer mein use karein.", "Your Google Profile isn't connected yet, so this is just the poster. Yes = keep it for an ad or offer."),
+      ? say(lang, "Haan = Google pe post (poster ke saath). Badlo = jo badalna ho likhiye (jaise \"blue colour\", \"20% likho\"). Na = cancel.", "Yes = post on Google (with the poster). Change = tell me what to change (e.g. \"blue colours\"). No = cancel.")
+      : say(lang, "Haan = poster save ho jaayega, phir ise ad ya offer mein use kar sakte hain. Google pe kuch post *nahi* hoga. Badlo = jo badalna ho likhiye. Na = cancel.", "Yes = the poster is saved for an ad or offer. Nothing is posted on Google. Change = tell me what to change. No = cancel."),
   ].join("\n");
 }
+
+/**
+ * The owner asked for a Google post but Google Profile isn't connected:
+ * say so BEFORE making anything (bug: told only at the end), and offer the poster.
+ */
+export function gmbMissingText(lang: OwnerLang, inBundle: boolean) {
+  return [
+    say(lang, "Google Profile abhi Loopdesk se *juda nahi hai*, isliye Google pe post nahi ho sakta.", "Your Google Profile *isn't connected* to Loopdesk yet, so I can't post on Google."),
+    inBundle
+      ? say(lang, "Ye aapke package mein hai, bas connect karna baaki hai. Loopdesk team ko bataiye, woh jod denge.", "It's in your package; it just needs connecting. Ask the Loopdesk team and they'll set it up.")
+      : say(lang, "Google Profile aapke package mein nahi hai. Jodna ho toh Loopdesk team se baat kijiye.", "Google Profile isn't in your package. Talk to the Loopdesk team to add it."),
+    "",
+    say(lang, "Tab tak poster aur caption bana doon? Aap khud Google, Instagram ya WhatsApp pe daal sakte hain.", "Shall I make the poster and caption for now? You can put them on Google, Instagram or WhatsApp yourself."),
+  ].join("\n");
+}
+
+export const gmbMissingButtons = (lang: OwnerLang) => [
+  { id: "ld:gmb:poster", title: say(lang, "Haan, poster banao", "Yes, make poster") },
+  { id: "ld:gmb:cancel", title: say(lang, "Rehne do", "Not now") },
+];
 
 export function offerAskText(lang: OwnerLang, no: number, p: OfferAskPayload) {
   return [
@@ -75,10 +112,11 @@ export function offerAskText(lang: OwnerLang, no: number, p: OfferAskPayload) {
 }
 
 /** Buttons under an ask (WhatsApp: max 3, title max 20 characters). */
-export function askButtons(lang: OwnerLang, askId: string, kind: AskKind) {
+export function askButtons(lang: OwnerLang, askId: string, kind: AskKind, toGoogle = true) {
+  // A poster that can't go on Google is saved, not "posted" (bug: misleading "Haan, post karo").
   const yes = kind === "REVIEW_REPLY" ? say(lang, "Haan, post karo", "Yes, post it")
     : kind === "OFFER" ? say(lang, "Haan, bhej do", "Yes, send it")
-    : say(lang, "Haan, post karo", "Yes, post it");
+    : toGoogle ? say(lang, "Haan, post karo", "Yes, post it") : say(lang, "Haan, save karo", "Yes, save it");
   return [
     { id: `ld:ask:${askId}:yes`, title: yes },
     { id: `ld:ask:${askId}:edit`, title: say(lang, "Badlo", "Change") },

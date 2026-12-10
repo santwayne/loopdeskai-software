@@ -2,34 +2,55 @@ import { prisma } from "@/lib/prisma";
 import { runSegmentationForBusiness } from "@/lib/run-segmentation";
 import { planForBusiness } from "@/lib/growth/planner";
 import { executeApproved } from "@/lib/growth/executor";
-import { sendDailyBrief, sendWeeklyReport } from "@/lib/growth/brief";
-import { getSettings, localParts } from "@/lib/growth/settings";
+import { ownerPhoneFor, sendDailyBrief, sendWeeklyReport } from "@/lib/growth/brief";
+import { getSettings, inBriefWindow, localParts, ownerTimezone } from "@/lib/growth/settings";
 import { logEvent } from "@/lib/logger";
 import { growthAllowed } from "@/lib/growth/access";
 
 /**
  * One tick of the loop for one business (the hourly cron calls this):
- *  - first tick at/after the brief hour each day: re-segment, plan, brief the owner
+ *  - inside the owner's brief window (briefHour … +3 h, owner's local time,
+ *    never 22:00–07:00): re-segment, plan, brief the owner — once a day
  *  - every tick: run approved actions (contact-hour checks are in the executor)
- *  - Mondays: weekly report
+ *  - Mondays (same window): weekly report
+ *
+ * Bug 10 Dec 2026: the brief went at 1:33 AM. It used to go on the first tick
+ * at/after briefHour in the settings' time zone with no upper limit, so a
+ * business whose settings said America/Toronto (schema default) got it at
+ * night in India, and any business switched on late at night got it right
+ * away. Now the hour is the OWNER's (ownerTimezone) and a missed window waits
+ * for tomorrow morning.
  */
 export async function tick(businessId: string, now = new Date()) {
-  const business = await prisma.business.findUniqueOrThrow({ where: { id: businessId } });
-  const s = await getSettings(business);
+  const business = await prisma.business.findUniqueOrThrow({ where: { id: businessId }, include: { locations: true } });
+  let s = await getSettings(business);
   if (!s.enabled || business.status !== "ACTIVE") return { businessId, skipped: true };
   if (!growthAllowed(business)) return { businessId, skipped: true, reason: "plan does not include the Growth Manager" };
-  const { date, hour, weekday } = localParts(now, s.timezone);
+  const tz = ownerTimezone(s, ownerPhoneFor(s, business), business.country);
+  if (tz !== s.timezone) {
+    // Heal the saved zone too, so the planner's dates (lastPlanDate, planDate) match the owner's day.
+    s = await prisma.growthSettings.update({ where: { businessId }, data: { timezone: tz } });
+    await logEvent({ businessId, source: "GROWTH", level: "INFO", message: `Growth time zone corrected to ${tz} (owner's number)` });
+  }
+  const { date, hour, weekday } = localParts(now, tz);
   const out: Record<string, unknown> = { businessId };
-  if (hour >= s.briefHour && s.lastPlanDate !== date) {
+  if (inBriefWindow(hour, s.briefHour) && s.lastPlanDate !== date) {
     await runSegmentationForBusiness(businessId);
     const plan = await planForBusiness(businessId, now);
     out.planned = plan.created.length;
-    out.brief = (await sendDailyBrief(businessId, now)).sent;
+    const brief = await sendDailyBrief(businessId, now);
+    out.brief = brief.sent;
     // Visible in Admin → Logs, so "did the brief go?" has an answer.
-    await logEvent({ businessId, source: "GROWTH", level: out.brief ? "INFO" : "WARN", message: out.brief ? `Morning brief sent (${date} ${String(hour).padStart(2, "0")}:00 ${s.timezone})` : "Morning brief NOT sent: no owner number, WhatsApp/SMS not set up, or the send failed (see the log just before this)" });
+    const when = `${date} ${String(hour).padStart(2, "0")}:00 ${tz}`;
+    await logEvent({
+      businessId, source: "GROWTH", level: brief.sent || brief.skipped ? "INFO" : "WARN",
+      message: brief.skipped ? `Morning brief not sent: nothing needs the owner's OK today (${when})`
+        : brief.sent ? `Morning brief sent (${when})`
+        : "Morning brief NOT sent: no owner number, WhatsApp/SMS not set up, or the send failed (see the log just before this)",
+    });
   }
   out.executed = (await executeApproved(businessId, now)).filter((r) => r.status === "DONE").length;
-  if (weekday === "Mon" && hour >= s.briefHour) out.report = !!(await sendWeeklyReport(businessId, now));
+  if (weekday === "Mon" && inBriefWindow(hour, s.briefHour)) out.report = !!(await sendWeeklyReport(businessId, now));
   return out;
 }
 

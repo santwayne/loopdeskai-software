@@ -5,7 +5,7 @@ import { isPlaceholderPhone, normalizePhone } from "@/lib/phone";
 import { countSegments, smsConfigured, twilioSend } from "@/lib/sms";
 import { executeAction } from "@/lib/growth/executor";
 import { DAY, getSettings, isoWeek, localParts, money } from "@/lib/growth/settings";
-import { ACTION_LABEL, type ActionType } from "@/lib/growth/types";
+import { ACTION_LABEL, ACTION_LABEL_HI, type ActionType } from "@/lib/growth/types";
 import { ownerWhatsAppSender, sendOwnerWhatsApp } from "@/lib/whatsapp-send";
 import type { WaTemplateKey } from "@/lib/whatsapp-templates";
 
@@ -71,7 +71,7 @@ export function ownerChannel(s: GrowthSettings, b: Business & { locations: Locat
 }
 
 /** Groups today's proposals into numbered brief items (one item per action type; single actions keep their own title). */
-export function briefItems(actions: GrowthAction[]): Item[] {
+export function briefItems(actions: GrowthAction[], lang: "hinglish" | "en" = "en"): Item[] {
   const order: ActionType[] = [];
   const byType = new Map<ActionType, GrowthAction[]>();
   for (const a of [...actions].sort((x, y) => y.priority - x.priority)) {
@@ -82,7 +82,8 @@ export function briefItems(actions: GrowthAction[]): Item[] {
   return order.map((type, i) => {
     const list = byType.get(type)!;
     const why = list[0].reason.split(/\.(\s|$)/)[0];
-    const label = list.length === 1 ? `${list[0].title} (${why.charAt(0).toLowerCase()}${why.slice(1)})` : ACTION_LABEL[type].many(list.length);
+    const label = lang === "hinglish" ? (list.length === 1 ? ACTION_LABEL_HI[type].one : ACTION_LABEL_HI[type].many(list.length))
+      : list.length === 1 ? `${list[0].title} (${why.charAt(0).toLowerCase()}${why.slice(1)})` : ACTION_LABEL[type].many(list.length);
     return { n: i + 1, type, actions: list, label };
   });
 }
@@ -96,17 +97,23 @@ export async function weekStats(businessId: string, now = new Date()) {
   return { done, wins: won.length, value: won.reduce((s, a) => s + (a.outcomeValue ?? 0), 0) };
 }
 
-export function composeBrief(p: { name: string; weekday: string; items: Item[]; autoCount: number; stats: { wins: number; value: number }; s: GrowthSettings }) {
-  const lines = [`${p.name} · Growth Manager, ${p.weekday}`];
-  if (p.stats.wins) lines.push(`Last 7 days: ${p.stats.wins} customer${p.stats.wins === 1 ? "" : "s"} won, about ${money(p.s, p.stats.value)}.`);
-  if (p.items.length) {
-    lines.push("Today I'd like to:");
-    for (const it of p.items) lines.push(`${it.n}) ${it.label}`);
-    lines.push(`Reply ${p.items.map((i) => i.n).join(", ")}, ALL or SKIP.`);
-  } else {
-    lines.push("Nothing needs your OK today.");
-  }
-  if (p.autoCount) lines.push(`Doing automatically: ${p.autoCount} action${p.autoCount === 1 ? "" : "s"}.`);
+export type BriefLang = "hinglish" | "en";
+/** Same language as the rest of the owner's chat (bug 10 Dec 2026: the brief was English, the bot Hinglish). */
+export const briefLang = (country: string | null | undefined, messageLanguage?: string | null): BriefLang =>
+  messageLanguage && ["hinglish", "hi", "pa"].includes(messageLanguage) ? "hinglish" : messageLanguage === "en" && country !== "IN" ? "en" : country === "IN" ? "hinglish" : "en";
+
+const DAY_HI: Record<string, string> = { Mon: "Somvaar", Tue: "Mangalvaar", Wed: "Budhvaar", Thu: "Guruvaar", Fri: "Shukravaar", Sat: "Shanivaar", Sun: "Ravivaar" };
+export const dayName = (weekday: string, lang: BriefLang) => (lang === "hinglish" ? DAY_HI[weekday] ?? weekday : weekday);
+
+export function composeBrief(p: { name: string; weekday: string; items: Item[]; autoCount: number; stats: { wins: number; value: number }; s: GrowthSettings; lang?: BriefLang }) {
+  const hi = p.lang === "hinglish";
+  const lines = [hi ? `${p.name} · aaj ka plan, ${p.weekday}` : `${p.name} · Growth Manager, ${p.weekday}`];
+  if (p.stats.wins) lines.push(hi ? `Pichhle 7 din: ${p.stats.wins} customer wapas aaye, lagbhag ${money(p.s, p.stats.value)}.` : `Last 7 days: ${p.stats.wins} customer${p.stats.wins === 1 ? "" : "s"} won, about ${money(p.s, p.stats.value)}.`);
+  if (!p.items.length) return lines.join("\n"); // never sent (sendDailyBrief skips), kept for previews
+  lines.push(hi ? "Aaj main ye karna chahta hoon:" : "Today I'd like to:");
+  for (const it of p.items) lines.push(`${it.n}) ${it.label}`);
+  lines.push(hi ? `Jo karna hai uske number likhiye (${p.items.map((i) => i.n).join(", ")}), ya ALL / SKIP.` : `Reply ${p.items.map((i) => i.n).join(", ")}, ALL or SKIP.`);
+  if (p.autoCount) lines.push(hi ? `Apne aap ho raha hai: ${p.autoCount} kaam.` : `Doing automatically: ${p.autoCount} action${p.autoCount === 1 ? "" : "s"}.`);
   return lines.join("\n");
 }
 
@@ -142,29 +149,38 @@ export async function sendToOwner(business: Business & { locations: Location[] }
   return (await viaWhatsApp()) || (await viaSms());
 }
 
-/** The brief as one line, for the WhatsApp template variable (no new lines allowed there). */
-export function briefLine(items: Item[], autoCount: number) {
-  const parts = items.length ? items.map((it) => `${it.n}) ${it.label}`) : ["Nothing needs your OK today."];
-  if (autoCount) parts.push(`Doing automatically: ${autoCount} action${autoCount === 1 ? "" : "s"}.`);
+/** The brief as one line, for the WhatsApp template variable (no new lines allowed there). Only called with items. */
+export function briefLine(items: Item[], autoCount: number, lang: BriefLang = "en") {
+  const parts = items.map((it) => `${it.n}) ${it.label}`);
+  if (autoCount) parts.push(lang === "hinglish" ? `Apne aap ho raha hai: ${autoCount} kaam.` : `Doing automatically: ${autoCount} action${autoCount === 1 ? "" : "s"}.`);
   return parts.join(" ");
 }
 
-/** Numbers today's APPROVE-level proposals, saves the numbering, and texts the owner. */
+/**
+ * Numbers today's APPROVE-level proposals, saves the numbering, and texts the owner.
+ *
+ * Bug 10 Dec 2026: with nothing to approve the owner still got "Nothing needs
+ * your OK today … Reply with the item numbers, ALL or SKIP" (the template's
+ * fixed ending), which contradicts itself. Now no items = no message
+ * (skipped: true); what ran automatically shows in the weekly report.
+ */
 export async function sendDailyBrief(businessId: string, now = new Date()) {
   const business = await prisma.business.findUniqueOrThrow({ where: { id: businessId }, include: { locations: true } });
   const s = await getSettings(business);
   const { date, weekday } = localParts(now, s.timezone);
   const proposals = await prisma.growthAction.findMany({ where: { businessId, status: "PROPOSED", autonomy: "APPROVE", planDate: date } });
-  const items = briefItems(proposals);
+  const lang = briefLang(business.country, s.messageLanguage);
+  const items = briefItems(proposals, lang);
+  if (!items.length) return { body: "", sent: false, skipped: true, items: [] };
   for (const it of items) {
     await prisma.growthAction.updateMany({ where: { id: { in: it.actions.map((a) => a.id) } }, data: { briefDate: date, briefItem: it.n } });
   }
   const autoCount = await prisma.growthAction.count({ where: { businessId, planDate: date, autonomy: "AUTO" } });
   const name = firstLoc(business)?.smsSenderName || business.name;
-  const body = composeBrief({ name, weekday, items, autoCount, stats: await weekStats(businessId, now), s });
+  const body = composeBrief({ name, weekday: dayName(weekday, lang), items, autoCount, stats: await weekStats(businessId, now), s, lang });
   // Every morning is outside the 24h window, so on WhatsApp this goes as the owner_brief template.
-  const sent = await sendToOwner(business, s, body, { templateKey: "owner_brief", params: [name, weekday, briefLine(items, autoCount)] });
-  return { body, sent, items: items.map((i) => ({ n: i.n, type: i.type, count: i.actions.length })) };
+  const sent = await sendToOwner(business, s, body, { templateKey: "owner_brief", params: [name, dayName(weekday, lang), briefLine(items, autoCount, lang)] });
+  return { body, sent, skipped: false, items: items.map((i) => ({ n: i.n, type: i.type, count: i.actions.length })) };
 }
 
 /** "1 3", "1,2", "all", "skip" → which brief items. null = not a brief reply. */

@@ -24,6 +24,13 @@ const patchSchema = z.object({
   tierVipSpend: z.number().int().min(0).max(10_000_000).optional(),
   referralRewardPoints: z.number().int().min(0).max(100_000).optional(),
   monthlyReport: z.boolean().optional(),
+  // Brand kit (posters from the WhatsApp assistant, bug list 10 Dec 2026)
+  brandPrimary: z.string().trim().regex(/^#?[0-9a-fA-F]{6}$/, "Colour must be like #D32B31").transform((v) => `#${v.replace("#", "").toUpperCase()}`).nullable().optional(),
+  brandSecondary: z.string().trim().regex(/^#?[0-9a-fA-F]{6}$/, "Colour must be like #2B2B2B").transform((v) => `#${v.replace("#", "").toUpperCase()}`).nullable().optional(),
+  brandLogoMediaId: z.string().trim().max(40).nullable().optional(),
+  brandPhone: z.string().trim().max(30).nullable().optional(),
+  brandWebsite: z.string().trim().max(120).nullable().optional(),
+  brandInstagram: z.string().trim().max(60).transform((v) => v.replace(/^@/, "")).nullable().optional(),
 });
 
 // PATCH /api/business — owner-editable messaging settings. Plan and SMS
@@ -33,6 +40,11 @@ export async function PATCH(req: NextRequest) {
   if (!business) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const parsed = patchSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Check the form.", detail: parsed.error.flatten() }, { status: 400 });
+  // The logo must be one of this business's own uploaded images.
+  if (parsed.data.brandLogoMediaId) {
+    const logo = await prisma.offerMedia.findFirst({ where: { id: parsed.data.brandLogoMediaId, businessId: business.id, kind: "IMAGE" }, select: { id: true } });
+    if (!logo) return NextResponse.json({ error: "Upload the logo again (PNG or JPG)." }, { status: 400 });
+  }
   const updated = await prisma.business.update({ where: { id: business.id }, data: parsed.data });
   return NextResponse.json({ business: withoutDeliverySecrets(updated) });
 }

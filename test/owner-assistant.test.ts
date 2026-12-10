@@ -104,7 +104,7 @@ test("previews show exactly what will happen, before it happens", () => {
 
   const pt = postAskText("hinglish", 4, { brief: "x", postType: "update", title: "Live music", body: "Is Saturday live music!", posterId: "p", posterUrl: "https://a/p.png", ctaUrl: null, toGoogle: true });
   assert.match(pt, /Google post ready/); assert.match(pt, /Is Saturday live music!/);
-  assert.match(postAskText("en", 4, { brief: "x", postType: "update", title: "", body: "b", posterId: null, posterUrl: null, ctaUrl: null, toGoogle: false }), /isn't connected/);
+  assert.match(postAskText("en", 4, { brief: "x", postType: "update", title: "", body: "b", posterId: null, posterUrl: null, ctaUrl: null, toGoogle: false }), /Nothing is posted on Google/);
 
   const ot = offerAskText("hinglish", 5, { brief: "x", title: "20% off", message: "Aapke liye 20% off!", discountPercent: 20, freebie: false, segments: ["AT_RISK", "DORMANT"], audience: 124, photoId: null });
   assert.match(ot, /124 log/); assert.match(ot, /contact hours/); assert.match(ot, /Haan = bhej do/);

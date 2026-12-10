@@ -18,8 +18,12 @@ import { handleRatingReply } from "@/lib/feedback";
 import { handleBirthdayReply } from "@/lib/birthday";
 import { parseReferral, referralLink } from "@/lib/loyalty";
 import { applyReferralOnJoin, ensureReferralCode } from "@/lib/loyalty-db";
-import { handleOwnerMessage, ownerCtxFor } from "@/lib/owner-assistant/assistant";
+import { handleOwnerMessage, ownerCtxFor, replyNotUnderstood } from "@/lib/owner-assistant/assistant";
 import { businessPickedText, resolveStaffBusiness, staffLocationsFor } from "@/lib/staff-routing";
+
+const ownerAssistantError = (country: string) => country === "IN"
+  ? "Maaf kijiye, ye message process karte waqt kuch gadbad ho gayi. Thodi der mein dobara bhejiye. Team ko bata diya gaya hai."
+  : "Sorry, something went wrong with that message. Please send it again in a little while. The team has been told.";
 
 /** Owner scanned a QR whose code no location has (an old print, or another app's QR). */
 const STRAY_JOIN_TEXT = (code: string) =>
@@ -60,6 +64,22 @@ const STATUS: Record<string, string> = { sent: "SENT", delivered: "DELIVERED", r
  */
 const RANK: Record<string, number> = { SENT: 1, DELIVERED: 2, READ: 3, FAILED: 9 };
 const lowerThan = (status: string) => Object.keys(RANK).filter((k) => RANK[k] < RANK[status] && k !== "FAILED");
+
+/**
+ * Meta re-sends a message when our answer is slow (photo albums wait a few
+ * seconds, see PHOTO_DEBOUNCE_MS). The same message id is handled once.
+ * In memory: Loopdesk runs as one PM2 process.
+ */
+const SEEN_MS = 15 * 60 * 1000;
+const seenIds = new Map<string, number>();
+function firstTimeSeen(id: string | undefined, now = Date.now()) {
+  if (!id) return true;
+  if (seenIds.size > 5000) for (const [k, t] of seenIds) if (now - t > SEEN_MS) seenIds.delete(k);
+  const t = seenIds.get(id);
+  if (t && now - t < SEEN_MS) return false;
+  seenIds.set(id, now);
+  return true;
+}
 
 /** Meta's "Test" button on the webhook settings page sends this made-up number id. */
 const META_SAMPLE_PHONE_NUMBER_IDS = ["123456123"];
@@ -201,7 +221,8 @@ export async function POST(req: NextRequest) {
 
       const contactsByWaId = new Map((value.contacts ?? []).map((c) => [c.wa_id, c.profile?.name]));
 
-      for (const message of value.messages) {
+      for (const [msgIndex, message] of value.messages.entries()) {
+        if (!firstTimeSeen(message.id)) continue;
         let text = message.text?.body ?? message.button?.text ?? message.interactive?.button_reply?.title;
         let location: LocWithBusiness | null = ownLocation;
         let fromOwner = false;
@@ -255,9 +276,13 @@ export async function POST(req: NextRequest) {
           const buttonId = message.interactive?.button_reply?.id ?? message.button?.payload ?? null;
           const caption = (raw.image as { caption?: string } | undefined)?.caption ?? null;
           const ownerCtx = anyJoin ? null : await ownerCtxFor(location, message.from, text ?? caption, buttonId, raw, isShared ? null : location.id).catch(() => null);
+          // More photos from the same owner later in this same delivery: only the last one answers.
+          if (ownerCtx) ownerCtx.morePhotosFollow = value.messages.slice(msgIndex + 1).some((m) => m.from === message.from && ["image", "document"].includes(String((m as unknown as { type?: string }).type)));
           const assistantFailed = async (err: unknown) => {
             await logEvent({ businessId: business.id, source: "WHATSAPP", level: "ERROR", message: "Owner assistant failed", meta: { error: err instanceof Error ? err.message : String(err) } });
-            return false;
+            // Say so plainly instead of falling through to an unrelated note (bug 10 Dec 2026).
+            await sendOwnerWhatsApp(business, location, message.from, { text: ownerAssistantError(business.country) }).catch(() => false);
+            return true;
           };
           if (ownerCtx && (await handleOwnerMessage(ownerCtx, "before-brief").catch(assistantFailed))) continue;
           // The owner answering the daily brief.
@@ -279,9 +304,12 @@ export async function POST(req: NextRequest) {
               await logEvent({ businessId: route.businessId, source: "WHATSAPP", level: "INFO", message: `Owner's phone wrote to the shared number — passed on to ${route.tool}`, meta: { from: message.from, text: text?.slice(0, 40) ?? null } });
               continue;
             }
-            // The owner chatting to the shared number is not a customer, so it
-            // never shows in the inbox. Say so, instead of going quiet (testing bug 3).
-            await sendOwnerWhatsApp(business, location, message.from, { text: OWNER_NOT_INBOX }).catch(() => false);
+            // Not understood. The owner gets help with what they can write (bug
+            // 10 Dec 2026: two photos got "your messages don't show in the Inbox…
+            // scan the QR", which confused them). The Inbox note only goes to a
+            // phone that isn't the assistant's owner (a manager testing as a customer).
+            if (ownerCtx) await replyNotUnderstood(ownerCtx).catch(() => false);
+            else if (text) await sendOwnerWhatsApp(business, location, message.from, { text: OWNER_NOT_INBOX }).catch(() => false);
             await logEvent({ businessId: business.id, source: "WHATSAPP", level: "INFO", message: "Owner wrote to the shared number (not a customer message, not shown in the inbox)", meta: { from: message.from } });
             continue;
           }

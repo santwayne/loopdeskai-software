@@ -43,6 +43,35 @@ export function localParts(date: Date, tz: string) {
   return { date: `${get("year")}-${get("month")}-${get("day")}`, hour: Number(get("hour")) % 24, weekday: get("weekday") };
 }
 
+/**
+ * The time zone the OWNER lives in, for messages to the owner (morning plan,
+ * weekly report, review alerts). Bug 10 Dec 2026: an Indian studio got its
+ * "Good morning" at 1:33 AM because its Growth settings still had the
+ * schema default America/Toronto. An owner on a +91 number is in India
+ * whatever the settings say; a +1 owner keeps the saved zone.
+ */
+export function ownerTimezone(s: Pick<GrowthSettings, "timezone">, ownerPhone?: string | null, country?: string | null) {
+  const digits = String(ownerPhone ?? "").replace(/\D/g, "");
+  if (digits.startsWith("91") && digits.length === 12) return "Asia/Kolkata";
+  if (!digits && country === "IN") return "Asia/Kolkata";
+  return s.timezone;
+}
+
+/** Owner messages never go out between these local hours (22:00–07:00). */
+export const OWNER_QUIET_FROM = 22;
+export const OWNER_QUIET_TO = 7;
+/** The morning plan goes out in this many hours after briefHour, else it waits for tomorrow. */
+export const BRIEF_WINDOW_HOURS = 3;
+
+export function ownerQuietHour(hour: number) {
+  return hour >= OWNER_QUIET_FROM || hour < OWNER_QUIET_TO;
+}
+
+/** Is `hour` inside today's brief window (briefHour … briefHour+3), and not at night? */
+export function inBriefWindow(hour: number, briefHour: number) {
+  return hour >= briefHour && hour < briefHour + BRIEF_WINDOW_HOURS && !ownerQuietHour(hour);
+}
+
 /** ISO week label ("2026-W46") of a YYYY-MM-DD date. */
 export function isoWeek(ymd: string) {
   const d = new Date(`${ymd}T00:00:00Z`);

@@ -324,11 +324,12 @@ export const WA_TEMPLATE_DEFS: Def[] = [
     examples: { en: ["Glow Salon", "Tue", "1) Call back Daniel R. (missed call yesterday) 2) Win back 6 quiet customers"] },
     bodies: {
       en: "Good morning! Here is today's plan for {{1}} ({{2}}): {{3}} Reply with the item numbers, ALL or SKIP.",
-      hinglish: "Good morning! {{1}} ka aaj ka plan ({{2}}): {{3}} Item numbers, ALL ya SKIP likh kar reply karein.",
+      hinglish: "Aaj ka plan, {{1}} ({{2}}): {{3}} Jo karna hai uske number likhiye, ya ALL / SKIP.",
     },
-    // Meta approved loopdesk_owner_brief_hinglish as MARKETING (bug B12), so
-    // the brief would be held back like a promotion. Owners get it in English.
-    noSend: ["hinglish"],
+    // Meta approved loopdesk_owner_brief_hinglish as MARKETING (bug B12), so it
+    // is never sent. Bug 10 Dec 2026 (brief in English, rest of the chat in
+    // Hinglish): a plainer Hinglish body goes to Meta as owner_brief_v2_hinglish
+    // (NAME_OVERRIDES). Until Meta approves it, sends fall back to English.
   },
   {
     key: "owner_weekly",
@@ -462,6 +463,8 @@ export const templatePrefix = () => (process.env.WHATSAPP_TEMPLATE_PREFIX || "lo
  */
 const NAME_OVERRIDES: Partial<Record<`${WaTemplateKey}:${WaLang}`, string>> = {
   "winback:en": "winback_v2",
+  // Hinglish morning plan, new body (the old name is MARKETING on Meta).
+  "owner_brief:hinglish": "owner_brief_v2",
   // Review requests now end with the STOP line (bug B12) — new bodies, new names.
   "review_request:en": "review_request_v2",
   "review_request:hinglish": "review_request_v2",

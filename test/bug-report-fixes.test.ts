@@ -49,8 +49,10 @@ test("B2: the owner brief picks a channel that can really reach the owner, or sa
 });
 
 test("B12: the owner brief never uses the Hinglish template Meta filed as MARKETING", () => {
-  assert.equal(resolveLang("owner_brief", "hinglish"), "en");
-  assert.equal(resolveLang("owner_brief", "pa"), "en");
+  // 10 Dec 2026: Hinglish goes again, under the new name owner_brief_v2 (the MARKETING one is never sent).
+  assert.equal(resolveLang("owner_brief", "hinglish"), "hinglish");
+  assert.match(templateName("owner_brief", "hinglish"), /owner_brief_v2_hinglish$/);
+  assert.equal(resolveLang("owner_brief", "pa"), "hinglish");
   // The utility owner templates have Hindi and Punjabi...
   assert.equal(resolveLang("owner_weekly", "pa"), "pa");
   assert.equal(resolveLang("owner_new_message", "hi"), "hi");
