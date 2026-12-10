@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { LocationsManager } from "@/components/locations-manager";
 import { FrontDeskSettings } from "@/components/front-desk-settings";
 import { BusinessNameForm } from "@/components/business-name-form";
+import { BrandKitForm } from "@/components/brand-kit-form";
 import { isMetaPhoneNumberId, sharedDisplayNumber, sharedSender, usesSharedNumber } from "@/lib/whatsapp-sender";
 import { logEvent } from "@/lib/logger";
 import { instagramAllowed } from "@/lib/instagram";
@@ -42,6 +43,7 @@ export default async function SettingsPage() {
         linked={false}
         senderNames={rows.filter((l) => l.smsSenderName && l.smsSenderName.trim() !== business.name).map((l) => ({ location: l.name, sender: l.smsSenderName!.trim() }))}
       />
+      <BrandKitForm kit={{ brandPrimary: business.brandPrimary, brandSecondary: business.brandSecondary, brandLogoMediaId: business.brandLogoMediaId, brandPhone: business.brandPhone, brandWebsite: business.brandWebsite, brandInstagram: business.brandInstagram }} />
       <LocationsManager locations={locations} sharedNumber={sharedNumber} instagram={instagramAllowed(business)} />
       {/* The client component never needs the delivery secrets; keep them out of the page. */}
       <FrontDeskSettings business={withoutDeliverySecrets(business) as typeof business} locations={locations} />

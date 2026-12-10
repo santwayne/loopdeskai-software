@@ -42,6 +42,38 @@ export async function askClaude(businessId: string, prompt: string, maxTokens: n
   }
 }
 
+/**
+ * Same as askClaude, with one photo (Claude reads images). Used to find faces
+ * so posters crop around them (bug list 10 Dec 2026: groom's head cut off).
+ */
+export async function askClaudeImage(businessId: string, prompt: string, image: { mime: string; data: Uint8Array }, maxTokens: number): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key) return { ok: false, error: "ANTHROPIC_API_KEY is not set" };
+  if (!/^image\/(jpeg|png|webp|gif)$/.test(image.mime) || image.data.length > 5 * 1024 * 1024) return { ok: false, error: "unsupported image" };
+  try {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({
+        model: OFFER_MODEL, max_tokens: maxTokens,
+        messages: [{ role: "user", content: [
+          { type: "image", source: { type: "base64", media_type: image.mime, data: Buffer.from(image.data).toString("base64") } },
+          { type: "text", text: prompt },
+        ] }],
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const inTok = data?.usage?.input_tokens ?? 0, outTok = data?.usage?.output_tokens ?? 0;
+    await recordUsageEvent({ businessId, type: "AI_SCRIPT_PERSONALIZATION", inputTokens: inTok, outputTokens: outTok, estimatedCostUsd: estimateClaudeCostUsd(inTok, outTok) });
+    return { ok: true, text: String(data?.content?.[0]?.text ?? "") };
+  } catch (err) {
+    await logEvent({ businessId, source: "API", level: "WARN", message: "Image AI call failed", meta: { error: err instanceof Error ? err.message : String(err) } });
+    return { ok: false, error: "image AI failed" };
+  }
+}
+
 /** The first {...} in a reply, parsed; null if there isn't valid JSON. */
 export function parseJsonObject(text: string): Record<string, unknown> | null {
   const a = text.indexOf("{"), b = text.lastIndexOf("}");

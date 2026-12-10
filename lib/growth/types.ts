@@ -61,6 +61,19 @@ export const ACTION_LABEL: Record<ActionType, { one: string; many: (n: number) =
   SLOW_DAY_OFFER: { one: "Send a slow-day offer to regulars", many: (n) => `Send ${n} slow-day offers` },
 };
 
+/** Hinglish labels for the owner's morning plan (bug 10 Dec 2026: one language per chat). */
+export const ACTION_LABEL_HI: Record<ActionType, { one: string; many: (n: number) => string }> = {
+  MISSED_LEAD_CALLBACK: { one: "Missed lead ko call back", many: (n) => `${n} missed leads ko call back` },
+  QUOTE_FOLLOW_UP: { one: "Ek quote ka follow-up", many: (n) => `${n} quotes ka follow-up` },
+  SERVICE_DUE: { one: "Ek customer ko yaad dilana ki dobara aane ka time hai", many: (n) => `${n} customers ko yaad dilana ki dobara aane ka time hai` },
+  WIN_BACK: { one: "Ek door hote customer ko wapas bulana", many: (n) => `${n} door hote customers ko wapas bulana` },
+  REVIEW_REQUEST: { one: "Ek customer se Google review maangna", many: (n) => `${n} customers se Google review maangna` },
+  REVIEW_REPLY: { one: "Ek Google review ka jawab", many: (n) => `${n} Google reviews ka jawab` },
+  GOOGLE_POST: { one: "Is hafte ka Google post", many: (n) => `${n} Google posts` },
+  PROMO_REEL: { one: "Ek promo Reel banana", many: (n) => `${n} promo Reels banana` },
+  SLOW_DAY_OFFER: { one: "Regulars ko slow-day offer bhejna", many: (n) => `${n} slow-day offers bhejna` },
+};
+
 /** Actions that contact a customer directly — subject to quiet hours, touch limits and opt-outs. */
 export const CUSTOMER_CONTACT: ActionType[] = ["MISSED_LEAD_CALLBACK", "QUOTE_FOLLOW_UP", "SERVICE_DUE", "WIN_BACK", "REVIEW_REQUEST"];
 
