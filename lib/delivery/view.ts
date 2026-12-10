@@ -50,7 +50,7 @@ export function settingsView(b: Business, locations: Location[], appUrl: string)
 export type SettingsView = ReturnType<typeof settingsView>;
 
 export function appUrl() {
-  return (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "https://app.loopdeskai.wayneesolutions.com").replace(/\/$/, "");
+  return (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "https://portal.loopdeskai.com").replace(/\/$/, "");
 }
 
 /**

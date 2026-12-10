@@ -13,7 +13,7 @@ This repo is the **product platform** (backend + dashboard) — separate from
 > and Growth Manager. The customer, offers and restaurant pages that came from
 > Regulars show only for bundles that include Regulars (see docs/PRODUCTS-AND-BUNDLES.md). The Regulars loyalty
 > product on its own (Starter / Growth / Pro) is a separate repo with its own database
-> (Nov 2026). Loopdesk runs on app.loopdeskai.wayneesolutions.com.
+> (Nov 2026). Loopdesk runs on portal.loopdeskai.com.
 
 ## How it works
 
