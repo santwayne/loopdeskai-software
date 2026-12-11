@@ -7,7 +7,7 @@ import { GrowthRetryButton } from "@/components/growth-retry-button";
 import { clientError, retryBlockedUntil } from "@/lib/growth/client-error";
 import { GrowthActionCard, PlanNowButton } from "@/components/growth-actions";
 import { GrowthSettingsForm } from "@/components/growth-settings";
-import { DAY, autonomyMap, getSettings, money, parseJson } from "@/lib/growth/settings";
+import { DAY, autonomyMap, getSettings, localParts, money, parseJson } from "@/lib/growth/settings";
 import { gmb, videoStudio, wayneRing } from "@/lib/growth/connectors";
 import { ACTION_LABEL, type ActionType } from "@/lib/growth/types";
 import { WA_TEMPLATE } from "@/lib/growth/executor";
@@ -16,6 +16,8 @@ import { whatsappSenderFor, windowOpen } from "@/lib/whatsapp-sender";
 import { renderTemplate, resolveLang } from "@/lib/whatsapp-templates";
 import { GROWTH_UPGRADE_MESSAGE, growthAllowed } from "@/lib/growth/access";
 import { ownerChannel } from "@/lib/growth/brief";
+import { GrowthResumeButton } from "@/components/growth-learning";
+import { activeCooldowns, readLearning } from "@/lib/growth/learning";
 
 export const dynamic = "force-dynamic";
 
@@ -30,13 +32,16 @@ export default async function GrowthPage() {
   const now = new Date();
   const since = new Date(now.getTime() - 7 * DAY);
 
-  const [proposed, recent, won7, done7, won30] = await Promise.all([
+  const [proposed, recent, won7, done7, won30, journal] = await Promise.all([
     prisma.growthAction.findMany({ where: { businessId: business.id, status: { in: ["PROPOSED", "APPROVED"] } }, include: { customer: true }, orderBy: [{ priority: "desc" }], take: 50 }),
     prisma.growthAction.findMany({ where: { businessId: business.id, status: { in: ["DONE", "FAILED", "EXECUTING"] } }, include: { customer: true }, orderBy: { updatedAt: "desc" }, take: 25 }),
     prisma.growthAction.findMany({ where: { businessId: business.id, outcome: "WON", outcomeAt: { gte: since } }, select: { outcomeValue: true } }),
     prisma.growthAction.count({ where: { businessId: business.id, status: "DONE", executedAt: { gte: since } } }),
     prisma.growthAction.findMany({ where: { businessId: business.id, outcome: "WON", outcomeAt: { gte: new Date(now.getTime() - 30 * DAY) } }, select: { outcomeValue: true } }),
+    prisma.growthLearningLog.findMany({ where: { businessId: business.id }, orderBy: { createdAt: "desc" }, take: 8 }),
   ]);
+  const learning = readLearning(s);
+  const paused = [...activeCooldowns(learning, localParts(now, s.timezone).date)];
   // What the customer will actually get. Outside WhatsApp's 24-hour window the
   // approved template goes out (in the business's language), not the AI text,
   // so the card shows that instead of a preview that never gets sent.
@@ -159,6 +164,29 @@ export default async function GrowthPage() {
         </div>
         <p className="text-xs text-gray-500">&ldquo;Won&rdquo; means the customer booked, accepted a quote, paid or visited within 14 days of the action (last-touch). It shows revenue the AI influenced, not proof it caused it.</p>
       </section>
+
+      {(paused.length > 0 || journal.length > 0) && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-semibold">What it learned from you</h2>
+          <p className="max-w-2xl text-sm text-gray-600">
+            It watches what you approve, change and skip. Ideas you like move up; ideas you keep skipping rest for a few weeks.
+            After 10 approvals in a row it asks whether it may do that kind by itself, and it goes back to asking you if anything starts failing.
+          </p>
+          {paused.map((t) => (
+            <div key={t} className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-gray-200 bg-white px-4 py-3 text-sm">
+              <span>Paused: <strong>{ACTION_LABEL[t]?.many(2).replace(/\b2\s/, "") ?? t}</strong> until {learning.cooldownUntil?.[t]}</span>
+              <GrowthResumeButton type={t} />
+            </div>
+          ))}
+          {journal.length > 0 && (
+            <ul className="space-y-1 text-sm text-gray-700">
+              {journal.map((j) => (
+                <li key={j.id}><span className="text-gray-500">{formatDate(j.createdAt, business.country, s.timezone)}:</span> {j.detail}</li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       <GrowthSettingsForm
         settings={{

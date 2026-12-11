@@ -278,6 +278,7 @@ model Business {
   growthSettings GrowthSettings?
   growthEvents   GrowthEvent[]
   growthActions  GrowthAction[]
+  growthLearning GrowthLearningLog[]
   productSetups  ProductSetup[]
   managers       User[]  @relation("BusinessManagers")
   offers         Offer[]
@@ -754,6 +755,10 @@ model GrowthSettings {
   lastPlanDate   String? // YYYY-MM-DD (business timezone) of the last daily plan
   lastReportWeek String? // ISO week of the last weekly report, e.g. 2026-W46
 
+  /// JSON — what the AI operator has learned from the owner and the results (lib/growth/learning.ts):
+  /// { cooldownUntil: { [actionType]: YYYY-MM-DD }, pendingPromotion: { type, askedAt }, declinedUntil: { [actionType]: YYYY-MM-DD }, notices: string[], lastReflectDate }
+  learning String @default("{}")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
@@ -790,6 +795,24 @@ model GrowthEvent {
 }
 
 /// Something the brain wants to do (or did).
+/// The AI operator's learning journal: every rule it changed by itself and why
+/// (lib/growth/learning.ts). Shown to the owner in plain words; never deleted by the AI.
+model GrowthLearningLog {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  /// Kind: COOLDOWN | COOLDOWN_END | DEMOTED | PROMOTION_ASKED | PROMOTED | PROMOTION_DECLINED
+  kind       String
+  actionType String
+  /// Plain-words reason the owner can read ("You skipped the last 6 win-backs").
+  detail     String
+  /// JSON numbers behind the decision (approvals, skips, failures…).
+  stats      String   @default("{}")
+  createdAt  DateTime @default(now())
+
+  @@index([businessId, createdAt])
+}
+
 model GrowthAction {
   id         String    @id @default(cuid())
   businessId String

@@ -6,6 +6,7 @@ import { executeAction } from "@/lib/growth/executor";
 import { parseJson } from "@/lib/growth/settings";
 import { GROWTH_UPGRADE_MESSAGE, growthAllowed } from "@/lib/growth/access";
 import { retryBlockedUntil } from "@/lib/growth/client-error";
+import { OWNER_EDITED } from "@/lib/growth/learning";
 
 const schema = z.object({
   decision: z.enum(["approve", "skip", "retry"]),
@@ -42,7 +43,12 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ status: "SKIPPED" });
   }
   const payload = parseJson<Record<string, unknown>>(action.payload, {});
-  if (parsed.data.text) payload[action.type === "REVIEW_REPLY" ? "reply" : "message"] = parsed.data.text;
+  if (parsed.data.text) {
+    const field = action.type === "REVIEW_REPLY" ? "reply" : "message";
+    // The AI operator learns from edits (lib/growth/learning.ts): liked the idea, not the words.
+    if (String(payload[field] ?? "").trim() !== parsed.data.text) payload[OWNER_EDITED] = true;
+    payload[field] = parsed.data.text;
+  }
   await prisma.growthAction.update({ where: { id: action.id }, data: { status: "APPROVED", payload: JSON.stringify(payload) } });
   const result = await executeAction(action.id);
   return NextResponse.json(result);
