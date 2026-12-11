@@ -9,10 +9,11 @@ const LEVEL_STYLES: Record<string, string> = {
 };
 
 export default async function AdminLogsPage({
-  searchParams,
+  searchParams: searchParamsPromise,
 }: {
-  searchParams: { level?: string };
+  searchParams: Promise<{ level?: string }>;
 }) {
+  const searchParams = await searchParamsPromise;
   const level = ["INFO", "WARN", "ERROR"].includes(searchParams.level ?? "")
     ? searchParams.level
     : undefined;

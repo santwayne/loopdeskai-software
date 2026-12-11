@@ -8,15 +8,16 @@ import { PrintButton } from "@/components/print-button";
 export const dynamic = "force-dynamic";
 
 /** The address diners' phones open: the same host the staff use (Loopdesk or Regulars portal). */
-function baseUrl() {
-  const h = headers();
+async function baseUrl() {
+  const h = await headers();
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "";
   const proto = h.get("x-forwarded-proto") ?? (/^(localhost|127\.)/.test(host) ? "http" : "https");
   return host ? `${proto}://${host}` : (process.env.APP_URL ?? "").replace(/\/$/, "");
 }
 
 /** Printable sheet: one QR card per table (cut and put in a stand). */
-export default async function TableQrSheet({ searchParams }: { searchParams: { locationId?: string; tableId?: string } }) {
+export default async function TableQrSheet({ searchParams: searchParamsPromise }: { searchParams: Promise<{ locationId?: string; tableId?: string }> }) {
+  const searchParams = await searchParamsPromise;
   const member = await getCurrentMember();
   if (!member || !tableOrderingAllowed(member.business)) return null;
   const outlet = await outletFor(member.business, searchParams.locationId);
@@ -25,7 +26,7 @@ export default async function TableQrSheet({ searchParams }: { searchParams: { l
     where: { locationId: outlet.id, active: true, ...(searchParams.tableId ? { id: searchParams.tableId } : {}) },
     orderBy: { createdAt: "asc" },
   });
-  const base = baseUrl();
+  const base = await baseUrl();
   const cards = await Promise.all(tables.map(async (t) => {
     const url = `${base}/t/${t.token}`;
     return { t, url, svg: await QRCode.toString(url, { type: "svg", margin: 1, width: 220, errorCorrectionLevel: "M" }) };

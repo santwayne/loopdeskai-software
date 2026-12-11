@@ -3,7 +3,8 @@ import { z } from "zod";
 import { ackFromPos, locationByPosKey } from "@/lib/table-order/service";
 
 /** POST /api/pos-link/orders/:id { action: imported | rejected | seen, posOrderId?, reason? } (Bearer lpos_…) */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const link = await locationByPosKey(req.headers.get("authorization"));
   if (!link) return NextResponse.json({ error: "POS link key rejected" }, { status: 401 });
   const parsed = z.object({

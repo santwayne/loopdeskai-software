@@ -16,7 +16,8 @@ import { POS_PROVIDERS, billToEvent, parsePos, type PosProvider } from "@/lib/po
  * no phone), so the POS doesn't retry or disable the webhook; 4xx only for a
  * bad token or a payload it can't read.
  */
-export async function POST(req: NextRequest, { params }: { params: { provider: string; token: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ provider: string; token: string }> }) {
+  const params = await paramsPromise;
   const provider = params.provider.toLowerCase() as PosProvider;
   if (!POS_PROVIDERS.includes(provider)) return NextResponse.json({ error: "Unknown POS provider" }, { status: 404 });
   if (!/^pos_[a-f0-9]{36}$/.test(params.token)) return NextResponse.json({ error: "Invalid token" }, { status: 401 });

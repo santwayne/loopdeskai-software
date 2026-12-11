@@ -4,7 +4,8 @@ import { requireSuperAdmin } from "@/lib/admin";
 import { logEvent } from "@/lib/logger";
 
 /** DELETE /api/admin/api-keys/:id — revokes a key immediately (kept for audit). */
-export async function DELETE(_req: Request, { params }: { params: { id: string } }) {
+export async function DELETE(_req: Request, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const admin = await requireSuperAdmin();
   if (!admin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 

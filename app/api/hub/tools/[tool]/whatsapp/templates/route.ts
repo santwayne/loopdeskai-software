@@ -8,7 +8,8 @@ export const dynamic = "force-dynamic";
  * templates with Meta's status, so it only lets people pick APPROVED ones.
  * Contract in lib/hub/tool-whatsapp.ts.
  */
-export async function GET(req: NextRequest, { params }: { params: { tool: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ tool: string }> }) {
+  const params = await paramsPromise;
   const tool = WA_TOOLS[params.tool];
   if (!tool) return NextResponse.json({ error: { code: "NOT_FOUND", message: "Unknown tool" } }, { status: 404 });
   try {

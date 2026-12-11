@@ -15,7 +15,8 @@ const SLUG: Record<string, Tool> = { regulars: "REGULARS", wayneRing: "WAYNERING
  * session (POST …/hub/sso/exchange) and lands them on the page they asked
  * for. No second password, and the token can't be reused.
  */
-export async function GET(req: NextRequest, { params }: { params: { tool: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ tool: string }> }) {
+  const params = await paramsPromise;
   const back = (msg: string) => NextResponse.redirect(new URL(`/dashboard?hub=${encodeURIComponent(msg)}`, req.url));
   const user = await getCurrentUser();
   if (!user) return NextResponse.redirect(new URL("/login", req.url));

@@ -5,7 +5,8 @@ import { newTableToken } from "@/lib/table-order/rules";
 import { fail, parseBody, tableStaff } from "@/lib/table-order/http";
 
 /** PATCH /api/table-orders/tables/:id { name?, active?, newQr? } — newQr makes the old printed QR stop working. */
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const s = await tableStaff();
   if ("error" in s) return s.error;
   const body = await parseBody(req, z.object({ name: z.string().trim().min(1).max(30).optional(), active: z.boolean().optional(), newQr: z.boolean().optional() }));
@@ -26,7 +27,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   }
 }
 
-export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(_req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const s = await tableStaff();
   if ("error" in s) return s.error;
   const t = await prisma.diningTable.findFirst({ where: { id: params.id, businessId: s.member.business.id } });

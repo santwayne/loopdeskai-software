@@ -29,7 +29,8 @@ export type OrderRouteDeps = {
 };
 
 export function makeOrderPost(deps: OrderRouteDeps = { tableByToken, placeOrder: (c, i) => placeOrder(c, i), allow }) {
-  return async function POST(req: NextRequest, { params }: { params: { token: string } }) {
+  return async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ token: string }> }) {
+    const params = await paramsPromise;
     if (!isTableToken(params.token)) return NextResponse.json({ error: "Table not found." }, { status: 404 });
     if (!(await deps.allow(`table:${params.token}`, TABLE_RATE.limit, TABLE_RATE.windowMs)) || !(await deps.allow(`table-ip:${clientIp(req)}`, 30, TABLE_RATE.windowMs))) {
       return NextResponse.json({ error: "Too many orders from this table. Please ask the staff." }, { status: 429 });

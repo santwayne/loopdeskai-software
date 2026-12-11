@@ -11,10 +11,11 @@ export const dynamic = "force-dynamic";
 const SEGMENTS: Segment[] = ["REGULAR", "AT_RISK", "HIGH_SPENDER", "DORMANT", "NEW"];
 
 export default async function CustomersPage({
-  searchParams,
+  searchParams: searchParamsPromise,
 }: {
-  searchParams: { segment?: string };
+  searchParams: Promise<{ segment?: string }>;
 }) {
+  const searchParams = await searchParamsPromise;
   const member = await getCurrentMember();
   if (!member) return null;
   const { business } = member;

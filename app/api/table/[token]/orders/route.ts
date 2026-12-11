@@ -10,7 +10,8 @@ export const dynamic = "force-dynamic";
 export const POST = makeOrderPost();
 
 /** GET /api/table/:token/orders?o=<id>.<key>,<id>.<key> → status of this phone's orders. */
-export async function GET(req: NextRequest, { params }: { params: { token: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ token: string }> }) {
+  const params = await paramsPromise;
   if (!isTableToken(params.token)) return NextResponse.json({ orders: [] });
   const pairs = (req.nextUrl.searchParams.get("o") ?? "").split(",").slice(0, 20)
     .map((p) => p.split(".")).filter((p) => p.length === 2 && /^[a-z0-9]{10,40}$/.test(p[0]) && /^[0-9a-f]{24}$/.test(p[1]));

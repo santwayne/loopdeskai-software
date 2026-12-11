@@ -31,7 +31,8 @@ async function twilio(path: string, init?: RequestInit) {
  * Carrier registration (toll-free verification) is still a manual step in
  * the Twilio console before high-volume sending.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const admin = await requireSuperAdmin();
   if (!admin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const location = await prisma.location.findUnique({ where: { id: params.id } });

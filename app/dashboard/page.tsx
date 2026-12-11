@@ -18,7 +18,8 @@ const CALL_LABEL: Record<string, string> = {
 
 export const dynamic = "force-dynamic";
 
-export default async function DashboardOverviewPage({ searchParams }: { searchParams: { hub?: string; social?: string } }) {
+export default async function DashboardOverviewPage({ searchParams: searchParamsPromise }: { searchParams: Promise<{ hub?: string; social?: string }> }) {
+  const searchParams = await searchParamsPromise;
   const member = await getCurrentMember();
   if (!member) return null;
   const { business } = member;

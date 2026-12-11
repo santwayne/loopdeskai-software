@@ -11,7 +11,7 @@ import { lapseBundleIfExpired } from "@/lib/hub/bundle";
 // single-business-per-owner in the UI, though the schema supports many), or
 // for a MANAGER the one business they work in.
 export async function getCurrentUser() {
-  const token = cookies().get(SESSION_COOKIE)?.value;
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
 
   const payload = await verifySessionToken(token);

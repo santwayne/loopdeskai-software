@@ -23,7 +23,8 @@ const schema = z.discriminatedUnion("action", [
  * Owner and managers; when the owner switched on "managers' posts wait for my
  * OK", a manager's Publish becomes Send to owner.
  */
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const member = await getCurrentMember();
   if (!member) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const post = await prisma.contentPost.findFirst({ where: { id: params.id, businessId: member.business.id } });

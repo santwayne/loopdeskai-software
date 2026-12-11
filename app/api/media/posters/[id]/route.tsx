@@ -27,7 +27,8 @@ async function loadPhoto(id: string, businessId: string): Promise<Photo | null> 
  * and the words in a panel BELOW the photos, so text and badges never sit on
  * a face. Colours and contact line come from the brand kit.
  */
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(_req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const jpeg = /\.jpe?g$/i.test(params.id);
   const id = params.id.replace(/\.(png|jpe?g)$/i, "");
   if (!/^[a-z0-9]{10,40}$/i.test(id)) return new NextResponse("Not found", { status: 404 });

@@ -6,7 +6,8 @@ import { prisma } from "@/lib/prisma";
  * WhatsApp (Meta) downloads it from here to show it above the offer, and
  * customers see it anyway. The id is a random cuid, so files can't be listed.
  */
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(_req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   // ".jpg" / ".mp4" endings are allowed (some channels look at the URL's ending).
   const id = params.id.replace(/\.(jpe?g|png|mp4)$/i, "");
   if (!/^[a-z0-9]{10,40}$/i.test(id)) return new NextResponse("Not found", { status: 404 });

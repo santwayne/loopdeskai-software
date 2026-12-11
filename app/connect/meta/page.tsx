@@ -17,7 +17,8 @@ const ERRORS: Record<string, string> = {
  * dashboard: from the owner's WhatsApp link (?t=), the Page picker after
  * Facebook Login (?s=), and the result (?done=1 / ?error=).
  */
-export default async function ConnectMetaPage({ searchParams }: { searchParams: { t?: string; s?: string; done?: string; error?: string } }) {
+export default async function ConnectMetaPage({ searchParams: searchParamsPromise }: { searchParams: Promise<{ t?: string; s?: string; done?: string; error?: string }> }) {
+  const searchParams = await searchParamsPromise;
   const card = (children: React.ReactNode) => (
     <main className="flex min-h-screen items-center justify-center bg-gray-50 px-4 py-12">
       <div className="w-full max-w-md space-y-4 rounded-card border border-gray-200 bg-white p-6 shadow-sm">

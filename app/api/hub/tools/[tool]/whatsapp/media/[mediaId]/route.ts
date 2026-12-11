@@ -6,7 +6,8 @@ import { ToolWaError, WA_TOOLS, mediaForTool, verifyToolToken } from "@/lib/hub/
  * photo / voice note / document that reached the business's number and was
  * forwarded to it. Contract in lib/hub/tool-whatsapp.ts.
  */
-export async function GET(req: NextRequest, { params }: { params: { tool: string; mediaId: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ tool: string; mediaId: string }> }) {
+  const params = await paramsPromise;
   const tool = WA_TOOLS[params.tool];
   if (!tool) return NextResponse.json({ error: { code: "NOT_FOUND", message: "Unknown tool" } }, { status: 404 });
   try {

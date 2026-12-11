@@ -10,7 +10,8 @@ export const dynamic = "force-dynamic";
 // /signup[?plan=GROW | ?plan=bundle:<id> | ?bundle=<id>][&country=CA]
 // The same signup the website's "Start free trial" and pricing buttons open.
 // Lists the built-in plans and the bundles shown to customers (Korvo, Loyvexa…).
-export default async function SignupPage({ searchParams }: { searchParams: { plan?: string; bundle?: string; country?: string } }) {
+export default async function SignupPage({ searchParams: searchParamsPromise }: { searchParams: Promise<{ plan?: string; bundle?: string; country?: string }> }) {
+  const searchParams = await searchParamsPromise;
   const [signedIn, bundles] = await Promise.all([
     getCurrentUser(),
     prisma.bundle.findMany({

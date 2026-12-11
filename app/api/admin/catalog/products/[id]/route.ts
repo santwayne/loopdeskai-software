@@ -12,7 +12,8 @@ const updateSchema = z.object({
 });
 
 /** PATCH — edit a product. How built-in tools connect can't be changed here (that's code). */
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   if (!(await requireSuperAdmin())) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const product = await prisma.product.findUnique({ where: { id: params.id }, include: { bundles: { select: { bundleId: true } } } });
   if (!product) return NextResponse.json({ error: "Product not found" }, { status: 404 });
@@ -30,7 +31,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 }
 
 /** DELETE — only a product we added ourselves and that no bundle uses. Otherwise switch it off. */
-export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(_req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   if (!(await requireSuperAdmin())) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const product = await prisma.product.findUnique({ where: { id: params.id }, include: { _count: { select: { bundles: true, setups: true } } } });
   if (!product) return NextResponse.json({ error: "Product not found" }, { status: 404 });

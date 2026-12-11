@@ -12,7 +12,8 @@ import { hashPassword } from "@/lib/auth";
 // out-of-band (phone call, in person) and the owner should change it after
 // logging in (no self-service change-password UI exists yet either — see
 // README roadmap).
-export async function POST(_req: Request, { params }: { params: { id: string } }) {
+export async function POST(_req: Request, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const admin = await requireSuperAdmin();
   if (!admin) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });

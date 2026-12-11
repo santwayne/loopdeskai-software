@@ -12,7 +12,8 @@ const DAY = 24 * 60 * 60 * 1000;
  * side by side, with a total row. Customers belong to one outlet each
  * (Customer.locationId), so the same phone at two outlets counts twice.
  */
-export default async function OutletsPage({ searchParams }: { searchParams: { days?: string } }) {
+export default async function OutletsPage({ searchParams: searchParamsPromise }: { searchParams: Promise<{ days?: string }> }) {
+  const searchParams = await searchParamsPromise;
   const business = await getOwnerBusinessOrRedirect();
   if (!business) return null;
   const days = [7, 30, 90].includes(Number(searchParams.days)) ? Number(searchParams.days) : 30;

@@ -13,7 +13,8 @@ export const dynamic = "force-dynamic";
  * or SMS for businesses that text by SMS — with "JOIN <code> <tag>" typed;
  * sending it makes them a customer who agreed to offers (lib/onboarding.ts).
  */
-export default async function QrPage({ searchParams }: { searchParams: { tag?: string } }) {
+export default async function QrPage({ searchParams: searchParamsPromise }: { searchParams: Promise<{ tag?: string }> }) {
+  const searchParams = await searchParamsPromise;
   const business = await getCurrentBusiness();
   if (!business) return null;
   const tag = cleanTag(searchParams.tag);

@@ -8,7 +8,8 @@ import { StatCard } from "@/components/stat-card";
 export const dynamic = "force-dynamic";
 
 /** "Is mahine Loopdesk ne ₹X kamaye" — the month's money, with what counts. */
-export default async function ReportPage({ searchParams }: { searchParams: { month?: string } }) {
+export default async function ReportPage({ searchParams: searchParamsPromise }: { searchParams: Promise<{ month?: string }> }) {
+  const searchParams = await searchParamsPromise;
   const business = await getOwnerBusinessOrRedirect();
   if (!business) return null;
   const s = await getSettings(business);
