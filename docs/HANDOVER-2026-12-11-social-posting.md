@@ -39,6 +39,7 @@ Ad: Loopdesk Ads Manager ko post ki photo/video + caption + budget + area + busi
    ```
 6. `.env` (dekho `.env.example`):
    - `META_APP_ID`, `META_APP_SECRET` (khaali = `WHATSAPP_APP_ID` / `WHATSAPP_APP_SECRET`)
+   - `META_LOGIN_CONFIG_ID` — Facebook Login for Business configuration ID (Meta app → Facebook Login for Business → Configurations). Set ho to login `config_id` se hota hai, `scope` se nahi. Khaali = purana `scope` wala flow.
    - `VIDEO_STUDIO_PUBLIC_URL=https://aivideo.wayneesolutions.com` — Studio ki `/static/...` files yahan se public https pe khulni chahiye (nginx `/static` ko backend tak proxy kare). Check: koi bhi ad ka `/static/ads/...mp4` browser mein khulna chahiye.
    - `APP_URL=https://portal.loopdeskai.com` (Instagram/Facebook poster yahan se download karte hain)
 

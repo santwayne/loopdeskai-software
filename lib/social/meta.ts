@@ -29,7 +29,7 @@ export const metaRedirectUri = (appUrl = process.env.APP_URL) => `${(appUrl ?? "
 
 /** The Facebook Login page. `state` is our signed token (who is connecting). */
 export function metaLoginUrl(state: string, appUrl = process.env.APP_URL) {
-  const q = new URLSearchParams({ client_id: metaAppId(), redirect_uri: metaRedirectUri(appUrl), state, scope: META_SCOPES.join(","), response_type: "code" });
+  const q = new URLSearchParams({ client_id: metaAppId(), redirect_uri: metaRedirectUri(appUrl), state, ...(process.env.META_LOGIN_CONFIG_ID ? { config_id: process.env.META_LOGIN_CONFIG_ID } : { scope: META_SCOPES.join(",") }), response_type: "code" });
   return `https://www.facebook.com/${GRAPH_VERSION()}/dialog/oauth?${q.toString()}`;
 }
 
