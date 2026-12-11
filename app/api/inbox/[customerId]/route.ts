@@ -15,7 +15,8 @@ async function load(customerId: string) {
 }
 
 /** GET /api/inbox/:customerId — the conversation; marks inbound messages read. */
-export async function GET(_req: NextRequest, { params }: { params: { customerId: string } }) {
+export async function GET(_req: NextRequest, { params: paramsPromise }: { params: Promise<{ customerId: string }> }) {
+  const params = await paramsPromise;
   const r = await load(params.customerId);
   if ("error" in r) return r.error;
   const messages = await prisma.message.findMany({
@@ -36,7 +37,8 @@ async function replyChannel(customer: { id: string; preferredChannel: string | n
 }
 
 /** POST /api/inbox/:customerId  { text } — owner replies from the dashboard (WhatsApp, SMS or Instagram). */
-export async function POST(req: NextRequest, { params }: { params: { customerId: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ customerId: string }> }) {
+  const params = await paramsPromise;
   const r = await load(params.customerId);
   if ("error" in r) return r.error;
   const parsed = replySchema.safeParse(await req.json().catch(() => null));

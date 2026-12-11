@@ -17,7 +17,8 @@ const updateSchema = z.object({
  * PATCH — edit a bundle. Clients already on it get the change straight away:
  * new connected software is set up, removed software is paused (never deleted).
  */
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const admin = await requireSuperAdmin();
   if (!admin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const bundle = await prisma.bundle.findUnique({ where: { id: params.id } });
@@ -41,7 +42,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 }
 
 /** DELETE — only a bundle no client has. Otherwise switch it off (clients keep it, nobody new gets it). */
-export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(_req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   if (!(await requireSuperAdmin())) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const bundle = await prisma.bundle.findUnique({ where: { id: params.id }, include: { _count: { select: { businesses: true } } } });
   if (!bundle) return NextResponse.json({ error: "Bundle not found" }, { status: 404 });

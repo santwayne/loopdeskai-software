@@ -17,7 +17,8 @@ async function find(id: string, ownerOnly = false) {
   return { business, customer };
 }
 
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(_req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const found = await find(params.id);
   if (found.error) return found.error;
   const { customer } = found;
@@ -31,7 +32,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   return new NextResponse(body, { headers: { "content-type": "application/json", "content-disposition": `attachment; filename="customer-${customer.id}.json"` } });
 }
 
-export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(_req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const found = await find(params.id, true);
   if (found.error) return found.error;
   const { business, customer } = found;
@@ -59,7 +61,8 @@ const editSchema = z.object({
 });
 
 /** PATCH /api/customers/:id { name?, phone? } — the owner corrects a customer's name or number. */
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const found = await find(params.id);
   if (found.error) return found.error;
   const { business, customer } = found;

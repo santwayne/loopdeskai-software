@@ -66,7 +66,7 @@ test("the pages are hidden from the menu and blocked by address", () => {
   const nav = readFileSync("components/dashboard-nav.tsx", "utf8");
   assert.match(nav, /regularsPages \|\| !isRegularsPage\(l\.href\)/);
   const layout = readFileSync("app/dashboard/layout.tsx", "utf8");
-  assert.match(layout, /isRegularsPage\(headers\(\)\.get\("x-pathname"\)\)/);
+  assert.match(layout, /isRegularsPage\(\(await headers\(\)\)\.get\("x-pathname"\)\)/);
   assert.match(layout, /no-regulars/);
   const mw = readFileSync("middleware.ts", "utf8");
   assert.match(mw, /x-pathname/);

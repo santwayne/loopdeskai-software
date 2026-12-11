@@ -11,7 +11,8 @@ import { decideOffer } from "@/lib/offers";
  */
 const schema = z.object({ action: z.enum(["approve", "reject", "cancel"]) });
 
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const member = await getCurrentMember();
   if (!member) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const parsed = schema.safeParse(await req.json().catch(() => null));

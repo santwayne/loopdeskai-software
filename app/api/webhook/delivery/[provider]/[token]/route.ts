@@ -10,7 +10,8 @@ import { applyRiderUpdate } from "@/lib/delivery/service";
  * Settings, so a status can only touch that business's orders. Always 200
  * for anything we understood or chose to skip, so the partner keeps sending.
  */
-export async function POST(req: NextRequest, { params }: { params: { provider: string; token: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ provider: string; token: string }> }) {
+  const params = await paramsPromise;
   const provider = params.provider.toUpperCase();
   if (!isProvider(provider) || provider === "MOCK") return NextResponse.json({ error: "Unknown provider" }, { status: 404 });
   if (!/^dlv_[a-f0-9]{36}$/.test(params.token)) return NextResponse.json({ error: "Invalid token" }, { status: 401 });

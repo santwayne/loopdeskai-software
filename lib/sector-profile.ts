@@ -71,7 +71,7 @@ export const sectorLabel = (sector: string | null | undefined) => sectorProfile(
 export const isPhotographer = (sector: string | null | undefined) => String(sector ?? "").toUpperCase() === "PHOTOGRAPHER";
 
 /** Business fields to set when an account is created in (or moved to) this sector. */
-export function sectorDefaults(sector: string | null | undefined) {
+export function sectorDefaults(sector: string | null | undefined): Partial<NonNullable<SectorProfile["loyalty"]>> {
   const p = sectorProfile(sector);
   return p.loyalty ? { ...p.loyalty } : {};
 }

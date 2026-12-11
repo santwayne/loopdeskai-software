@@ -5,7 +5,8 @@ import { ToolWaError, WA_TOOLS, sendForTool, verifyToolToken } from "@/lib/hub/t
  * POST /api/hub/tools/loyvexa/whatsapp/send — a tool sends WhatsApp from the
  * business's one number (bundle rule 4). Contract in lib/hub/tool-whatsapp.ts.
  */
-export async function POST(req: NextRequest, { params }: { params: { tool: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ tool: string }> }) {
+  const params = await paramsPromise;
   const tool = WA_TOOLS[params.tool];
   if (!tool) return NextResponse.json({ error: { code: "NOT_FOUND", message: "Unknown tool" } }, { status: 404 });
   try {

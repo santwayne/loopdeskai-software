@@ -10,7 +10,8 @@ import { markPaid } from "@/lib/delivery/service";
  * Set up in the restaurant's Razorpay dashboard → Webhooks, with the secret
  * saved in Delivery → Settings. Unsigned or wrongly signed calls are refused.
  */
-export async function POST(req: NextRequest, { params }: { params: { token: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ token: string }> }) {
+  const params = await paramsPromise;
   if (!/^dlv_[a-f0-9]{36}$/.test(params.token)) return NextResponse.json({ error: "Invalid token" }, { status: 401 });
   const business = await prisma.business.findUnique({ where: { deliveryWebhookToken: params.token } });
   if (!business) return NextResponse.json({ error: "Invalid token" }, { status: 401 });

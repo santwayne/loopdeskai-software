@@ -5,7 +5,8 @@ import { isTableToken, TABLE_RATE } from "@/lib/table-order/rules";
 import { dinerView, placeRequest, tableByToken } from "@/lib/table-order/service";
 
 /** POST /api/table/:token/request { kind: WAITER | BILL } → tells the staff. */
-export async function POST(req: NextRequest, { params }: { params: { token: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ token: string }> }) {
+  const params = await paramsPromise;
   if (!isTableToken(params.token)) return NextResponse.json({ error: "Table not found." }, { status: 404 });
   const parsed = z.object({ kind: z.enum(["WAITER", "BILL"]) }).safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Bad request." }, { status: 400 });

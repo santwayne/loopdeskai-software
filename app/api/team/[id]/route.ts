@@ -4,7 +4,8 @@ import { getOwnerBusiness } from "@/lib/session";
 import { logEvent } from "@/lib/logger";
 
 /** Removes a manager's login (owner only). Their offers stay, without a creator. */
-export async function DELETE(_req: Request, { params }: { params: { id: string } }) {
+export async function DELETE(_req: Request, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const business = await getOwnerBusiness();
   if (!business) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const manager = await prisma.user.findFirst({ where: { id: params.id, managedBusinessId: business.id, role: "MANAGER" } });

@@ -132,7 +132,7 @@ function fakeStore() {
 function post(body: unknown, store: OrderStore) {
   const handler = makeOrderPost({ tableByToken: async () => CTX, allow: async () => true, placeOrder: (c, i) => placeOrder(c, i, store) });
   const req = new NextRequest("http://localhost/api/table/abcd2345ef/orders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  return handler(req, { params: { token: "abcd2345ef" } });
+  return handler(req, { params: Promise.resolve({ token: "abcd2345ef" }) });
 }
 
 const CART = [{ itemId: "pt", qty: 1 }];

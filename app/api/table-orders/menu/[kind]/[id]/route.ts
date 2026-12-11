@@ -21,7 +21,8 @@ const itemPatch = z.object({
 });
 const catPatch = z.object({ name: z.string().trim().min(1).max(60).optional(), active: z.boolean().optional(), sort: z.number().int().min(0).max(10_000).optional() });
 
-export async function PATCH(req: NextRequest, { params }: { params: { kind: string; id: string } }) {
+export async function PATCH(req: NextRequest, { params: paramsPromise }: { params: Promise<{ kind: string; id: string }> }) {
+  const params = await paramsPromise;
   const s = await tableStaff();
   if ("error" in s) return s.error;
   const b = s.member.business;
@@ -57,7 +58,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { kind: stri
   return NextResponse.json({ item });
 }
 
-export async function DELETE(_req: NextRequest, { params }: { params: { kind: string; id: string } }) {
+export async function DELETE(_req: NextRequest, { params: paramsPromise }: { params: Promise<{ kind: string; id: string }> }) {
+  const params = await paramsPromise;
   const s = await tableStaff();
   if ("error" in s) return s.error;
   const b = s.member.business;

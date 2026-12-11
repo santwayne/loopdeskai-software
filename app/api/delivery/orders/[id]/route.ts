@@ -25,7 +25,8 @@ const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("cancel"), reason: z.string().trim().max(300).optional() }),
 ]);
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const member = await getCurrentMember();
   if (!member) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!deliveryAllowed(member.business)) return NextResponse.json({ error: "Loopdesk Delivery isn't switched on for this account." }, { status: 403 });

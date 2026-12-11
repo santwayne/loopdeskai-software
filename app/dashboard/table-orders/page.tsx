@@ -17,7 +17,8 @@ const TABS = [
 ] as const;
 
 /** Table QR ordering: diners order from the QR on their table; staff take it from here or from the Offline POS. */
-export default async function TableOrdersPage({ searchParams }: { searchParams: { tab?: string; locationId?: string } }) {
+export default async function TableOrdersPage({ searchParams: searchParamsPromise }: { searchParams: Promise<{ tab?: string; locationId?: string }> }) {
+  const searchParams = await searchParamsPromise;
   const member = await getCurrentMember();
   if (!member) return null;
   const { business, isOwner } = member;

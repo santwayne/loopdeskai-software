@@ -19,7 +19,8 @@ const PURPOSE_LABEL: Record<string, string> = {
  * forwarded to the owner's phone if set). The owner replies from the thread
  * view, on the channel the customer last wrote on.
  */
-export default async function InboxPage({ searchParams }: { searchParams: { c?: string } }) {
+export default async function InboxPage({ searchParams: searchParamsPromise }: { searchParams: Promise<{ c?: string }> }) {
+  const searchParams = await searchParamsPromise;
   const business = await getCurrentBusiness();
   if (!business) return null;
 

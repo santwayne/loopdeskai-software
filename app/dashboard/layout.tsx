@@ -23,7 +23,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // Regulars is a tool, not part of every bundle: its pages here are only for
   // clients whose bundle includes it (step 1 of the split, Nov 2026).
   const regularsPages = await regularsPagesFor(business);
-  if (!regularsPages && isRegularsPage(headers().get("x-pathname"))) redirect("/dashboard?hub=no-regulars");
+  if (!regularsPages && isRegularsPage((await headers()).get("x-pathname"))) redirect("/dashboard?hub=no-regulars");
 
   return (
     <div className="min-h-screen bg-gray-50">

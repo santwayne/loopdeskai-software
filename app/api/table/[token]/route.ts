@@ -5,7 +5,8 @@ import { publicMenu, tableByToken } from "@/lib/table-order/service";
 export const dynamic = "force-dynamic";
 
 /** GET /api/table/:token → restaurant, table and menu for the diner (no login). */
-export async function GET(_req: NextRequest, { params }: { params: { token: string } }) {
+export async function GET(_req: NextRequest, { params: paramsPromise }: { params: Promise<{ token: string }> }) {
+  const params = await paramsPromise;
   if (!isTableToken(params.token)) return NextResponse.json({ error: "This QR code isn't working. Please ask the staff." }, { status: 404 });
   const ctx = await tableByToken(params.token);
   if (!ctx) return NextResponse.json({ error: "This QR code isn't working. Please ask the staff." }, { status: 404 });
