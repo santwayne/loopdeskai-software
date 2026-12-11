@@ -15,6 +15,13 @@ Code: `lib/owner-assistant/`. Webhook: `app/api/webhook/whatsapp/route.ts`. Test
 | Photo "logo" caption ke saath | Brand kit ka logo ban jaata hai |
 | "iska ad banao ₹500 roz" | Wayne Ads Manager usi post/poster se ad draft banata hai, bas lead type aur location poochta hai, preview → **Haan, launch karo** |
 | "IELTS coaching ka ad banao Model Town 15000" | Naya ad (Ads Manager ka WhatsApp Mode) |
+| "post banao: weekend offer" / "photo banao: …" | (Dec 2026) AI Video Studio brand kit ke saath AI photo banata hai (owner ki photos bhi) → preview → **Haan** = Google + Facebook + Instagram. Studio na ho toh poster |
+| "video banao: diwali offer" / "reel banao" (photos ya video pehle bhej sakte hain) | AI Video Studio 15 sec ki Reel → WhatsApp pe video preview → **Haan** = Facebook + Instagram Reel + Google (video ki photo) |
+| "poster banao: …" | Pehle jaisa humara poster, ab Facebook + Instagram pe bhi jaata hai |
+| "sirf Instagram pe", "facebook pe mat daalo" (post ke saath ya Badlo mein) | Sirf channels badalte hain, photo/video dobara nahi banta |
+| "connections" / "facebook connect karo" | Kya juda hai (logo, address, phone, website, Google, Facebook, Instagram) + Facebook/Instagram jodne ka 30-min link |
+| "address: Model Town, Ludhiana", "phone: …", "website: …", "tagline: …", "maps: <Google Maps link>" | Branding save; maps link se ad ki location pin |
+| "iska ad chalao ₹500 roz Model Town" | Ads Manager ko budget + area + business pin ek saath; sirf lead type poochta hai |
 | "pending reviews" | Jo Google reviews jawab ka intezaar kar rahe hain |
 | (khud) naya Google review aata hai | 15 min ke andar owner ko review + AI ka jawab → **Haan** = Google pe post |
 
@@ -56,5 +63,5 @@ Ek akela "na" sirf 6 ghante tak naye ask pe lagta hai; usse purana ho toh woh su
 
 ## Abhi ki seemayein
 - Poster humara design hai (AI ke shabd, owner ki photos, brand kit). Fixes 10 Dec 2026: `docs/HANDOVER-2026-12-10-owner-assistant-bug-list.md`. AI se nayi tasveer banana (image generation) abhi nahi hai.
-- Video/reel abhi bhi team review karke post karti hai (pehle jaisa).
+- Video/reel ab WhatsApp se banti aur post hoti hai (11 Dec 2026): `docs/HANDOVER-2026-12-11-social-posting.md`.
 - Review alert utni jaldi aata hai jitni jaldi GMB Manager Google se reviews sync karta hai, phir 15 minute ke andar.

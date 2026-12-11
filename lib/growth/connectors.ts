@@ -130,8 +130,88 @@ const videoToken = () => serviceToken("video", async () => {
   return r.access_token;
 });
 
+/** Where the Studio's files (/static/…) are downloaded from by Facebook, Instagram, Google and WhatsApp. */
+export const studioPublicBase = () => trim(process.env.VIDEO_STUDIO_PUBLIC_URL || process.env.VIDEO_STUDIO_API_URL);
+export const studioFileUrl = (path: string | null | undefined) => (!path ? null : /^https?:\/\//.test(path) ? path : `${studioPublicBase()}${path.startsWith("/") ? "" : "/"}${path}`);
+
+/** AI Video Studio's ad (POST /api/v1/ads): kind "post" = AI photo, "video" = AI video. */
+export type StudioAd = {
+  id: string; kind: "post" | "video"; state: "WRITING" | "READY" | "RENDERING" | "DONE" | "FAILED"; error: string | null;
+  title?: string | null; thumb?: string | null;
+  outputs: Record<string, string>;
+  script: { caption?: string; hashtags?: string[]; headline?: string; thumb?: string | null } & Record<string, unknown>;
+};
+
 export const videoStudio = {
   available: (s: GrowthSettings) => !!(videoBase() && process.env.VIDEO_STUDIO_EMAIL && s.videoStudioClientId),
+  /**
+   * Copies the business's brand kit (name, colours, contact, address, logo) into the Studio, so AI photos and
+   * videos carry it. The Studio's save replaces its whole kit, so what it already has and we don't (Google
+   * rating, review count, button text, brand voice — or a field empty here) is read first and sent back.
+   */
+  async saveBrand(s: GrowthSettings, kit: { company_name: string; primary_color: string | null; secondary_color: string | null; website: string | null; phone: string | null; instagram: string | null; address: string | null; tagline: string | null; logo_url: string | null }) {
+    const t = await videoToken();
+    const id = Number(s.videoStudioClientId);
+    const cur = await call<Record<string, string | null>>(`${videoBase()}/api/v1/brand-kit/${id}`, { headers: { authorization: `Bearer ${t}` } }).catch(() => ({} as Record<string, string | null>));
+    const keep = (k: string) => cur[k] ?? null;
+    const merged = {
+      client_id: id,
+      company_name: kit.company_name || keep("company_name"),
+      logo_url: kit.logo_url ?? keep("logo_url"),
+      primary_color: kit.primary_color ?? keep("primary_color") ?? undefined,
+      secondary_color: kit.secondary_color ?? keep("secondary_color") ?? undefined,
+      website: kit.website ?? keep("website"), phone: kit.phone ?? keep("phone"), instagram: kit.instagram ?? keep("instagram"),
+      address: kit.address ?? keep("address"), tagline: kit.tagline ?? keep("tagline"),
+      brand_voice: keep("brand_voice"), google_rating: keep("google_rating"), review_count: keep("review_count"), book_cta: keep("book_cta"),
+    };
+    return call<unknown>(`${videoBase()}/api/v1/brand-kit/`, json(merged, t));
+  },
+  /** Uploads a logo; returns the Studio's own /static/logos/… path. */
+  async uploadLogo(s: GrowthSettings, bytes: Uint8Array, mime: string) {
+    const t = await videoToken();
+    const fd = new FormData();
+    fd.append("file", new Blob([new Uint8Array(bytes)], { type: mime }), mime === "image/png" ? "logo.png" : "logo.jpg");
+    const r = await call<{ logo_url: string }>(`${videoBase()}/api/v1/brand-kit/${Number(s.videoStudioClientId)}/logo`, { method: "POST", headers: { authorization: `Bearer ${t}` }, body: fd, timeoutMs: 60000 });
+    return r.logo_url;
+  },
+  /** Uploads one of the owner's photos to start from; returns its /static/uploads/… path. */
+  async uploadPhoto(s: GrowthSettings, bytes: Uint8Array, mime: string) {
+    const t = await videoToken();
+    const fd = new FormData();
+    fd.append("file", new Blob([new Uint8Array(bytes)], { type: mime }), mime === "image/png" ? "photo.png" : "photo.jpg");
+    const r = await call<{ url: string }>(`${videoBase()}/api/v1/ads/photos?client_id=${Number(s.videoStudioClientId)}`, { method: "POST", headers: { authorization: `Bearer ${t}` }, body: fd, timeoutMs: 60000 });
+    return r.url;
+  },
+  /** Uploads the owner's own video (used with its sound); returns its /static/uploads/… path. */
+  async uploadVideo(s: GrowthSettings, bytes: Uint8Array) {
+    const t = await videoToken();
+    const fd = new FormData();
+    fd.append("file", new Blob([new Uint8Array(bytes)], { type: "video/mp4" }), "video.mp4");
+    const r = await call<{ url: string }>(`${videoBase()}/api/v1/ads/videos?client_id=${Number(s.videoStudioClientId)}`, { method: "POST", headers: { authorization: `Bearer ${t}` }, body: fd, timeoutMs: 180000 });
+    return r.url;
+  },
+  /** Starts an AI photo ("post") or AI video ("video"); the Studio writes it in the background (state WRITING → READY). */
+  async createAd(s: GrowthSettings, p: { kind: "post" | "video"; brief: string; language: string; photos: string[]; video?: string | null; seconds?: 15 | 30 }) {
+    const t = await videoToken();
+    return call<StudioAd>(`${videoBase()}/api/v1/ads`, json({
+      client_id: Number(s.videoStudioClientId), kind: p.kind, brief: p.brief.slice(0, 3000), language: p.language,
+      seconds: p.seconds ?? 15, voice: "none", music: "warm", photos: p.photos.slice(0, 10), video: p.video ?? null, style: "design",
+    }, t));
+  },
+  async getAd(id: string) {
+    const t = await videoToken();
+    return call<StudioAd>(`${videoBase()}/api/v1/ads/${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${t}` } });
+  },
+  /** Makes the final files (state RENDERING → DONE, outputs by ratio: "1:1", "4:5", "9:16"…). */
+  async render(id: string) {
+    const t = await videoToken();
+    return call<StudioAd>(`${videoBase()}/api/v1/ads/${encodeURIComponent(id)}/render`, json({}, t));
+  },
+  /** "Make it more energetic, bigger text": the Studio rewrites the script (then render again). */
+  async revise(id: string, instruction: string) {
+    const t = await videoToken();
+    return call<StudioAd>(`${videoBase()}/api/v1/ads/${encodeURIComponent(id)}/revise`, json({ instruction: instruction.slice(0, 1500) }, t), );
+  },
   /** Starts a short promo video job; the team reviews it in Video Studio before it's posted anywhere. */
   async promoReel(s: GrowthSettings, p: { name: string; brief: string; overlay?: string }) {
     const t = await videoToken();

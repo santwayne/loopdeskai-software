@@ -1,5 +1,5 @@
 import { sectorLabel } from "@/lib/sector-profile";
-import { getCurrentBusiness } from "@/lib/session";
+import { getCurrentMember } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { StatCard } from "@/components/stat-card";
 import { SegmentBadge } from "@/components/segment-badge";
@@ -8,6 +8,7 @@ import { HubHome } from "@/components/hub-home";
 import { formatDateTime } from "@/lib/format";
 import { sharedSender, usesSharedNumber } from "@/lib/whatsapp-sender";
 import { businessTools } from "@/lib/hub/catalog-rules";
+import { BrandConnections } from "@/components/brand-connections";
 
 const CALL_EVENTS = ["CALL_ANSWERED", "CALL_MISSED", "CALL_SHORT", "CALLBACK_ANSWERED", "CALLBACK_UNANSWERED"];
 const CALL_LABEL: Record<string, string> = {
@@ -17,9 +18,11 @@ const CALL_LABEL: Record<string, string> = {
 
 export const dynamic = "force-dynamic";
 
-export default async function DashboardOverviewPage({ searchParams }: { searchParams: { hub?: string } }) {
-  const business = await getCurrentBusiness();
-  if (!business) return null;
+export default async function DashboardOverviewPage({ searchParams }: { searchParams: { hub?: string; social?: string } }) {
+  const member = await getCurrentMember();
+  if (!member) return null;
+  const { business } = member;
+  const locationsForBrand = await prisma.location.findMany({ where: { businessId: business.id }, orderBy: { createdAt: "asc" } });
   // Bundle A: this page is the home screen for every tool.
   const isBundle = business.bundleStatus !== "NONE";
   // Bundle clients with Calls see the calls WayneRing reported to the hub (H6).
@@ -75,6 +78,8 @@ export default async function DashboardOverviewPage({ searchParams }: { searchPa
   return (
     <div className="space-y-8">
       {isBundle && <HubHome business={business} hubMessage={searchParams.hub} />}
+      {/* Branding + Google / Facebook / Instagram, for owner and managers (Dec 2026). */}
+      <BrandConnections business={{ ...business, locations: locationsForBrand }} isOwner={member.isOwner} socialMessage={searchParams.social} />
       {isBundle && <h2 className="border-t border-gray-200 pt-6 text-lg font-semibold">Your customers</h2>}
       <div className="flex items-center justify-between">
         <div>

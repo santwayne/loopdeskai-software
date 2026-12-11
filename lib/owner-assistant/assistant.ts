@@ -1,4 +1,4 @@
-import type { Business, Location, OwnerAsk } from "@prisma/client";
+import type { Business, ContentPost, Location, OwnerAsk } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { logEvent } from "@/lib/logger";
 import { bundleLive, type Tool } from "@/lib/hub/plans";
@@ -20,13 +20,19 @@ import {
   segmentsFrom, type Intent, type OwnerLang,
 } from "@/lib/owner-assistant/intent";
 import {
-  askButtons, gmbMissingButtons, gmbMissingText, lowResLine, offerAskText, postAskText, reviewAskText, reviewTemplateParams, statsText,
+  askButtons, askChannels, gmbMissingButtons, gmbMissingText, lowResLine, offerAskText, postAskText, publishingText, publishResultText, reviewAskText,
+  reviewTemplateParams, statsText, studioStartedText,
   type AskKind, type OfferAskPayload, type PostAskPayload, type ReviewAskPayload, type StatsNumbers,
 } from "@/lib/owner-assistant/messages";
 import { BRAND_THEME, cleanPosterWords, parsePhotoIds, POSTER_MAX_PHOTOS, posterPrompt, posterUrl, wishTheme, type PosterWords } from "@/lib/owner-assistant/poster";
 import { cleanPostText, postStyleRules, posterLanguage, type CopyLang } from "@/lib/owner-assistant/copy";
 import { focusFromFaces, imageSize, isLowRes } from "@/lib/owner-assistant/image";
 import { adFromPost, adsConnected, adsSummary, AdsError } from "@/lib/owner-assistant/ads";
+import { captionFor, changeChannels, channelList, channelWish, isChannelOnlyChange, latLngFromMapsUrl, missingWished, parseChannelList, pickChannels, type Channel } from "@/lib/social/channels";
+import { connectionsText } from "@/lib/social/connections";
+import { loadBiz, posterJpgUrl, publishInBackground, remakeStudioPost, setStudioDoneHandler, socialSetup, startStudioPost } from "@/lib/social/posts";
+import { metaLoginConfigured } from "@/lib/social/meta";
+import { connectPageUrl, signConnect } from "@/lib/social/link-token";
 
 /**
  * The owner's WhatsApp assistant (Nov 2026). The owner runs the business by
@@ -34,7 +40,10 @@ import { adFromPost, adsConnected, adsSummary, AdsError } from "@/lib/owner-assi
  *   numbers     "is hafte kitne customers aaye?", "offers ka result?", "ads ka result?"
  *   offers      "purane customers ko 20% off bhejo" → preview → Haan → sent in contact hours
  *   Google      "Google post banao poster ke saath" (+ an optional photo) → post + poster → Haan → on Google
- *   ads         "iska ad banao ₹500 roz" → Wayne Ads Manager makes the ad from that post → its own Haan
+ *   AI media    "post banao: …" / "video banao: …" → AI Video Studio (brand kit, owner's photos/video) → preview → Haan
+ *   channels    every approved post goes to Google + Facebook + Instagram (whichever are connected; "sirf Instagram pe")
+ *   ads         "iska ad banao ₹500 roz Model Town" → Wayne Ads Manager makes the ad from that post → its own Haan
+ *   branding    "connections", "address: …", "website: …", a photo captioned "logo"
  *   reviews     a new Google review → the owner gets the AI reply → Haan → posted (lib/owner-assistant/reviews.ts)
  * Nothing reaches customers, Google or Facebook without the owner's Haan.
  * Called from the WhatsApp webhook (app/api/webhook/whatsapp/route.ts) for
@@ -112,7 +121,7 @@ export async function ownerTarget(business: Biz): Promise<string | null> {
 
 // ── Sending to the owner ──────────────────────────────────────────────────
 
-type OwnerMsg = { body: string; buttons?: { id: string; title: string }[]; imageUrl?: string | null; template?: { key: "owner_review_reply"; params: string[] } };
+type OwnerMsg = { body: string; buttons?: { id: string; title: string }[]; imageUrl?: string | null; videoUrl?: string | null; template?: { key: "owner_review_reply"; params: string[] } };
 
 /**
  * Inside the owner's 24-hour window: buttons / photo / text as written.
@@ -130,11 +139,13 @@ export async function sendOwner(business: Business, location: Location | null, t
         type: "interactive",
         interactive: {
           type: "button",
-          ...(m.imageUrl ? { header: { type: "image", image: { link: m.imageUrl } } } : {}),
+          ...(m.videoUrl ? { header: { type: "video", video: { link: m.videoUrl } } } : m.imageUrl ? { header: { type: "image", image: { link: m.imageUrl } } } : {}),
           body: { text: m.body.slice(0, 1024) },
           action: { buttons: m.buttons.slice(0, 3).map((b) => ({ type: "reply", reply: { id: b.id, title: b.title.slice(0, 20) } })) },
         },
       });
+    } else if (m.videoUrl) {
+      r = await graphSend(sender, to, { type: "video", video: { link: m.videoUrl, caption: m.body.slice(0, 1024) } });
     } else if (m.imageUrl) {
       r = await graphSend(sender, to, { type: "image", image: { link: m.imageUrl, caption: m.body.slice(0, 1024) } });
     } else {
@@ -146,6 +157,10 @@ export async function sendOwner(business: Business, location: Location | null, t
   } else {
     await logEvent({ businessId: business.id, source: "WHATSAPP", level: "INFO", message: "Owner assistant: owner's 24h window is closed and this message has no template; not sent", meta: { body: m.body.slice(0, 80) } });
     return false;
+  }
+  if (!r?.ok && open && m.videoUrl) {
+    // WhatsApp takes videos up to 16 MB: show the picture and the link instead.
+    return sendOwner(business, location, to, { ...m, videoUrl: null, body: `${m.body}\n\n🎬 ${m.videoUrl}` }, now);
   }
   if (r?.ok) {
     await prisma.usageEvent.create({ data: { businessId: business.id, type: "WHATSAPP_SENT" } });
@@ -194,7 +209,11 @@ export async function presentAsk(business: Business, location: Location | null, 
   }
   if (kind === "GOOGLE_POST") {
     const p = json<PostAskPayload>(ask.payload);
-    return sendOwner(business, location, to, { body: postAskText(lang, ask.no, p), buttons: askButtons(lang, ask.id, kind, p.toGoogle), imageUrl: p.posterUrl }, now);
+    const video = p.mediaKind === "AI_VIDEO";
+    return sendOwner(business, location, to, {
+      body: postAskText(lang, ask.no, p), buttons: askButtons(lang, ask.id, kind, askChannels(p).length > 0),
+      imageUrl: video ? p.thumbUrl ?? null : p.mediaUrl ?? p.posterUrl, videoUrl: video ? p.mediaUrl ?? null : null,
+    }, now);
   }
   const p = json<OfferAskPayload>(ask.payload);
   const photo = p.photoId ? `${(process.env.APP_URL ?? "").replace(/\/$/, "")}/api/media/offers/${p.photoId}` : null;
@@ -213,6 +232,8 @@ async function decide(ctx: OwnerCtx, ask: OwnerAsk, decision: "YES" | "NO" | "ED
   }
   if (decision === "NO") {
     await prisma.ownerAsk.update({ where: { id: ask.id }, data: { status: "REJECTED", decidedAt: now } });
+    const cp = ask.kind === "GOOGLE_POST" ? json<PostAskPayload>(ask.payload).contentPostId : undefined;
+    if (cp) await prisma.contentPost.updateMany({ where: { id: cp, status: { in: ["READY", "MAKING", "FAILED"] } }, data: { status: "REJECTED" } });
     await prisma.ownerChat.updateMany({ where: { businessId: business.id, editingAskId: ask.id }, data: { editingAskId: null } });
     await reply(ctx, say(lang, `Theek hai, #${ask.no} cancel. Kuch nahi bheja.`, `OK, #${ask.no} cancelled. Nothing was sent.`));
     return;
@@ -226,6 +247,7 @@ async function decide(ctx: OwnerCtx, ask: OwnerAsk, decision: "YES" | "NO" | "ED
     await prisma.ownerChat.updateMany({ where: { businessId: business.id, editingAskId: ask.id }, data: { editingAskId: null } });
     const updated = await applyEdit(ctx, ask, text, lang);
     if (updated) await presentAsk(business, ctx.location, ctx.from, updated, lang, now);
+    // null: an AI photo / video is being remade; it comes back on its own when ready.
     return;
   }
   // YES: claim it first so a double tap can't run it twice.
@@ -255,7 +277,32 @@ async function runAsk(ctx: OwnerCtx, ask: OwnerAsk, lang: OwnerLang): Promise<st
   if (kind === "GOOGLE_POST") {
     const p = json<PostAskPayload>(ask.payload);
     await prisma.ownerChat.update({ where: { businessId: business.id }, data: { lastPostAskId: ask.id } });
-    const adLine = hasAds(business) ? say(lang, "\n\nIska Facebook/Instagram ad banana hai? Likhiye: \"iska ad banao ₹500 roz\" (apna budget).", "\n\nWant a Facebook/Instagram ad from it? Write: \"make an ad from this, ₹500 a day\" (your budget).") : "";
+    const adLine = hasAds(business) ? say(lang, "\n\nIska Facebook/Instagram ad banana hai? Likhiye: \"iska ad banao ₹500 roz Model Town\" (apna budget aur area).", "\n\nWant a Facebook/Instagram ad from it? Write: \"make an ad from this, ₹500 a day, Model Town\" (your budget and area).") : "";
+    if (p.contentPostId) {
+      // Social posting (Dec 2026): Google + Facebook + Instagram, in the background (Reels take minutes).
+      const cs = askChannels(p);
+      const cp = await prisma.contentPost.update({ where: { id: p.contentPostId }, data: { channels: channelList(cs), askId: ask.id } });
+      if (cp.status === "MAKING" || cp.status === "PUBLISHING") {
+        await prisma.ownerAsk.update({ where: { id: ask.id }, data: { status: "PENDING", decidedAt: null } });
+        return cp.status === "MAKING"
+          ? say(lang, `#${ask.no} abhi ban raha hai, ready hote hi bhejunga. Tab "haan ${ask.no}" likhiye.`, `#${ask.no} is still being made; I'll send it when it's ready. Then say "yes ${ask.no}".`)
+          : say(lang, `#${ask.no} abhi post ho raha hai.`, `#${ask.no} is being posted right now.`);
+      }
+      if (cp.status === "PUBLISHED") return say(lang, `✅ #${ask.no} pehle hi post ho chuka hai.`, `✅ #${ask.no} is already posted.`);
+      if (cp.status === "REJECTED") return say(lang, `#${ask.no} dashboard se cancel ho chuka hai, kuch post nahi hua.`, `#${ask.no} was cancelled on the dashboard; nothing was posted.`);
+      if (!cs.length) {
+        await prisma.contentPost.update({ where: { id: p.contentPostId }, data: { status: "READY" } });
+        return publishingText(lang, ask.no, cs, false) + adLine;
+      }
+      const to = ctx.from, loc = ctx.location;
+      publishInBackground(p.contentPostId, { by: "owner:whatsapp" }, async (r) => {
+        await prisma.ownerAsk.update({ where: { id: ask.id }, data: { result: `${r.status}: ${JSON.stringify(r.results).slice(0, 400)}` } });
+        // Something didn't go: the ask waits again, so "haan <no>" retries the missing channels.
+        if (r.status !== "PUBLISHED") await prisma.ownerAsk.update({ where: { id: ask.id }, data: { status: "PENDING", expiresAt: new Date(Date.now() + ASK_TTL_MS) } });
+        await sendOwner(business, loc, to, { body: publishResultText(lang, ask.no, r.channels, r.results) + (r.status !== "FAILED" ? adLine : "") });
+      });
+      return publishingText(lang, ask.no, cs, p.mediaKind === "AI_VIDEO");
+    }
     if (!p.toGoogle || !(await gmbReady(business))) {
       return say(lang, `✅ #${ask.no}: poster save ho gaya${p.posterUrl ? `: ${p.posterUrl}` : ""}.`, `✅ #${ask.no}: poster saved${p.posterUrl ? `: ${p.posterUrl}` : ""}.`) + adLine;
     }
@@ -291,6 +338,25 @@ async function applyEdit(ctx: OwnerCtx, ask: OwnerAsk, change: string, lang: Own
   }
   if (kind === "GOOGLE_POST") {
     const p = json<PostAskPayload>(ask.payload);
+    let channels = p.channels;
+    if (p.contentPostId && p.channels) {
+      const { conns } = await socialSetup(business);
+      const next = changeChannels(p.channels, conns.channels, change);
+      const missing = missingWished(conns.channels, channelWish(change));
+      channels = next;
+      if (isChannelOnlyChange(change)) {
+        await prisma.contentPost.update({ where: { id: p.contentPostId }, data: { channels: channelList(next) } });
+        return prisma.ownerAsk.update({ where: { id: ask.id }, data: { payload: JSON.stringify({ ...p, channels: next, missing, toGoogle: next.includes("GOOGLE"), version: (p.version ?? 1) + 1 }) } });
+      }
+      if (p.mediaKind === "AI_PHOTO" || p.mediaKind === "AI_VIDEO") {
+        // The Studio remakes it; the new version comes back on its own (studio done handler).
+        await prisma.ownerAsk.update({ where: { id: ask.id }, data: { payload: JSON.stringify({ ...p, channels: next, missing }) } });
+        await prisma.contentPost.update({ where: { id: p.contentPostId }, data: { channels: channelList(next) } });
+        await remakeStudioPost(p.contentPostId, change);
+        await reply(ctx, say(lang, `Badal raha hoon (#${ask.no})… ${p.mediaKind === "AI_VIDEO" ? "video mein 3–10 minute" : "1–3 minute"} lagenge, ready hote hi bhejunga.`, `Changing it (#${ask.no})… ${p.mediaKind === "AI_VIDEO" ? "a video takes 3–10 minutes" : "about 1–3 minutes"}; I'll send it when it's ready.`));
+        return null;
+      }
+    }
     const old = p.posterId ? await prisma.poster.findUnique({ where: { id: p.posterId } }) : null;
     const posterLang = posterLanguage(change, old?.language);
     const words = await writePosterWords(business, posterLang, p.brief, p.body, change, old ? { headline: old.headline, subline: old.subline, badge: old.badge, footer: old.footer } : null);
@@ -309,7 +375,10 @@ async function applyEdit(ctx: OwnerCtx, ask: OwnerAsk, change: string, lang: Own
     const poster = await prisma.poster.create({
       data: { businessId: business.id, ...words, language: posterLang, theme: wishTheme(change) ?? old?.theme ?? BRAND_THEME, photoId: photoIds[0] ?? null, photoIds: JSON.stringify(photoIds) },
     });
-    return prisma.ownerAsk.update({ where: { id: ask.id }, data: { payload: JSON.stringify({ ...p, title, body, posterId: poster.id, posterUrl: posterUrl(poster.id), version: (p.version ?? 1) + 1 }) } });
+    if (p.contentPostId) {
+      await prisma.contentPost.update({ where: { id: p.contentPostId }, data: { title, body, posterId: poster.id, mediaUrl: posterJpgUrl(poster.id), thumbUrl: posterJpgUrl(poster.id), ...(channels ? { channels: channelList(channels) } : {}) } });
+    }
+    return prisma.ownerAsk.update({ where: { id: ask.id }, data: { payload: JSON.stringify({ ...p, title, body, posterId: poster.id, posterUrl: posterUrl(poster.id), ...(p.contentPostId ? { mediaUrl: posterJpgUrl(poster.id), channels, toGoogle: !!channels?.includes("GOOGLE") } : {}), version: (p.version ?? 1) + 1 }) } });
   }
   const p = json<OfferAskPayload>(ask.payload);
   const segs = segmentsFrom(change);
@@ -358,51 +427,130 @@ async function photoBatch(businessId: string, now: Date) {
 /** Photos used: the next post starts a new batch. */
 const clearPhotos = (businessId: string, now: Date) => prisma.ownerChat.update({ where: { businessId }, data: { photosSince: now, lastPhotoId: null, pendingCaption: null } });
 
-async function makePost(ctx: OwnerCtx, intent: Extract<Intent, { kind: "google_post" }>, lang: OwnerLang, opts: { posterOnly?: boolean } = {}) {
-  const { business, now } = ctx;
+/**
+ * A poster post's words and picture (WhatsApp and Dashboard → Posts): the
+ * caption (GMB Manager's AI when Google is on, else Claude, else the owner's
+ * own words) and the poster (owner's photos + brand kit). Nothing is posted.
+ */
+export async function draftPosterPost(business: Biz, p: { brief: string; poster: boolean; offer: boolean; toGoogle: boolean; photoIds: string[]; change?: string | null }) {
   const s = await getSettings(business);
-  const toGoogle = !opts.posterOnly && (await gmbReady(business));
-  const postType: "update" | "offer" = intent.offer ? "offer" : "update";
+  const postType: "update" | "offer" = p.offer ? "offer" : "update";
   const capLang = captionLang(s.messageLanguage);
-  await reply(ctx, say(lang, "Bana raha hoon… 1 minute.", "On it… about a minute."));
   let title = "", body = "";
-  if (toGoogle) {
-    const g = await gmb.generatePost(s, { postType, prompt: intent.brief }).catch(() => null);
+  if (p.toGoogle && !p.change) {
+    const g = await gmb.generatePost(s, { postType, prompt: p.brief }).catch(() => null);
     if (g?.body) ({ title, body } = g);
   }
   if (!body) {
     const r = await askClaude(business.id, [
       `Write a short Google Business post for "${business.name}", a local ${business.sector.toLowerCase().replace(/_/g, " ")}, from the owner's words. Don't invent prices, dates or offers.`,
       postStyleRules(capLang),
-      `Owner's words: ${intent.brief}`, 'Reply ONLY with JSON: {"title":"... (max 58 characters)","body":"..."}',
+      `Owner's words: ${p.brief}`, ...(p.change ? [`Owner's change: ${p.change}`] : []), 'Reply ONLY with JSON: {"title":"... (max 58 characters)","body":"..."}',
     ].join("\n"), 700);
     const j = r.ok ? parseJsonObject(r.text) : null;
-    if (typeof j?.body === "string" && j.body.trim() && !inventedNumbers(j.body, intent.brief).length) { body = j.body.trim(); title = String(j.title ?? "").trim(); }
+    if (typeof j?.body === "string" && j.body.trim() && !inventedNumbers(j.body, p.brief, p.change ?? "").length) { body = j.body.trim(); title = String(j.title ?? "").trim(); }
   }
-  if (!body) body = intent.brief; // no AI: the owner's own words
+  if (!body) body = p.brief; // no AI: the owner's own words
   body = cleanPostText(body, capLang);
-  const photos = await photoBatch(business.id, now);
-  const used = photos.slice(0, POSTER_MAX_PHOTOS);
+  const photos = p.photoIds.length
+    ? await prisma.offerMedia.findMany({ where: { id: { in: p.photoIds }, businessId: business.id, kind: "IMAGE" }, select: { id: true, width: true, height: true } })
+    : [];
+  const ordered = p.photoIds.map((id) => photos.find((ph) => ph.id === id)).filter((x): x is NonNullable<typeof x> => !!x);
+  const used = ordered.slice(0, POSTER_MAX_PHOTOS);
   const small = used.find((ph) => isLowRes(ph.width, ph.height));
   let posterId: string | null = null;
-  if (intent.poster) {
-    const posterLang = posterLanguage(intent.brief, null);
-    const words = await writePosterWords(business, posterLang, intent.brief, body, null, null);
+  if (p.poster) {
+    const posterLang = posterLanguage(`${p.brief} ${p.change ?? ""}`, null);
+    const words = await writePosterWords(business, posterLang, p.brief, body, p.change ?? null, null);
     const poster = await prisma.poster.create({
-      data: { businessId: business.id, ...words, language: posterLang, theme: wishTheme(intent.brief) ?? BRAND_THEME, photoId: used[0]?.id ?? null, photoIds: JSON.stringify(used.map((ph) => ph.id)) },
+      data: { businessId: business.id, ...words, language: posterLang, theme: wishTheme(`${p.brief} ${p.change ?? ""}`) ?? BRAND_THEME, photoId: used[0]?.id ?? null, photoIds: JSON.stringify(used.map((ph) => ph.id)) },
     });
     posterId = poster.id;
   }
+  return {
+    postType, title: cleanPostText(cleanOfferText(title || p.brief, 58), capLang, 58), body: body.slice(0, 1500), posterId,
+    photosSent: ordered.length, photosUsed: posterId ? used.length : 0, lowRes: posterId && small ? `${small.width}×${small.height}` : null,
+  };
+}
+
+async function makePost(ctx: OwnerCtx, intent: Extract<Intent, { kind: "google_post" }>, lang: OwnerLang, opts: { posterOnly?: boolean } = {}) {
+  const { business, now } = ctx;
+  // Where it can go: every connected channel, narrowed by "sirf Instagram pe" etc.
+  const { conns } = await socialSetup(business);
+  const wish = channelWish(ctx.text);
+  let channels: Channel[] = opts.posterOnly ? [] : pickChannels(conns.channels, wish);
+  // Instagram needs a picture: a text-only post skips it.
+  if (!intent.poster) channels = channels.filter((c) => c !== "INSTAGRAM");
+  const missing = opts.posterOnly ? [] : missingWished(conns.channels, wish);
+  const toGoogle = channels.includes("GOOGLE");
+  await reply(ctx, say(lang, "Bana raha hoon… 1 minute.", "On it… about a minute."));
+  const photos = await photoBatch(business.id, now);
+  const d = await draftPosterPost(business, { brief: intent.brief, poster: intent.poster, offer: intent.offer, toGoogle, photoIds: photos.map((ph) => ph.id) });
   const loc = business.locations[0];
+  const mediaUrl = d.posterId ? posterJpgUrl(d.posterId) : null;
+  const post = await prisma.contentPost.create({
+    data: {
+      businessId: business.id, source: "WHATSAPP", ownerPhone: ctx.from, brief: intent.brief.slice(0, 3000), mediaKind: d.posterId ? "POSTER" : "NONE",
+      posterId: d.posterId, mediaUrl, thumbUrl: mediaUrl, title: d.title, body: d.body, postType: d.postType, ctaUrl: loc?.bookingUrl ?? null,
+      channels: channelList(channels), status: "READY",
+    },
+  });
   const payload: PostAskPayload = {
-    brief: intent.brief, postType, title: cleanPostText(cleanOfferText(title || intent.brief, 58), capLang, 58), body: body.slice(0, 1500),
-    posterId, posterUrl: posterId ? posterUrl(posterId) : null, ctaUrl: loc?.bookingUrl ?? null, toGoogle,
-    version: 1, photosSent: photos.length, photosUsed: posterId ? used.length : 0,
-    lowRes: posterId && small ? `${small.width}×${small.height}` : null,
+    brief: intent.brief, postType: d.postType, title: d.title, body: d.body,
+    posterId: d.posterId, posterUrl: d.posterId ? posterUrl(d.posterId) : null, ctaUrl: loc?.bookingUrl ?? null, toGoogle,
+    version: 1, photosSent: d.photosSent, photosUsed: d.photosUsed, lowRes: d.lowRes,
+    contentPostId: post.id, channels, missing, mediaKind: d.posterId ? "POSTER" : "NONE", mediaUrl,
   };
   const { ask } = await createAsk(business.id, "GOOGLE_POST", payload, now);
+  await prisma.contentPost.update({ where: { id: post.id }, data: { askId: ask.id } });
   if (photos.length) await clearPhotos(business.id, now);
   await presentAsk(business, ctx.location, ctx.from, ask, lang, now);
+}
+
+/** Ask payload for a ContentPost (desk → owner, and AI posts when ready). */
+function payloadFor(post: ContentPost, version = 1): PostAskPayload {
+  const channels = parseChannelList(post.channels);
+  return {
+    brief: post.brief, postType: post.postType === "offer" ? "offer" : "update", title: post.title, body: post.body,
+    posterId: post.posterId, posterUrl: post.posterId ? posterUrl(post.posterId) : null, ctaUrl: post.ctaUrl, toGoogle: channels.includes("GOOGLE"),
+    contentPostId: post.id, channels, mediaKind: post.mediaKind as PostAskPayload["mediaKind"], mediaUrl: post.mediaUrl, thumbUrl: post.thumbUrl, hashtags: post.hashtags, version,
+  };
+}
+
+/** Dashboard → Posts: "Send to owner" — the owner gets the post on WhatsApp with Haan / Badlo / Na. */
+export async function askOwnerAboutPost(postId: string): Promise<{ ok: boolean; error?: string }> {
+  const post = await prisma.contentPost.findUniqueOrThrow({ where: { id: postId } });
+  const business = await loadBiz(post.businessId);
+  const to = await ownerTarget(business);
+  if (!to) return { ok: false, error: "No owner WhatsApp number (Growth AI → Settings, or the owner's login mobile)." };
+  const lang = await langFor(business);
+  const now = new Date();
+  const { ask } = await createAsk(business.id, "GOOGLE_POST", payloadFor(post), now);
+  await prisma.contentPost.update({ where: { id: post.id }, data: { askId: ask.id, ownerPhone: waDigits(to) } });
+  const sent = await presentAsk(business, business.locations[0] ?? null, waDigits(to), ask, lang, now);
+  // Outside the owner's 24-hour WhatsApp window only templates go through.
+  return sent ? { ok: true } : { ok: false, error: "The owner hasn't written on WhatsApp in the last 24 hours, so WhatsApp won't deliver it. Ask them to send \"hi\" first, or publish from here." };
+}
+
+/** Dashboard → Posts: "Run an ad" — Ads Manager drafts it from the post and checks with the owner on WhatsApp. */
+export async function startAdForPost(postId: string, p: { dailyBudget: number | null; area: string | null }): Promise<{ ok: boolean; error?: string }> {
+  const post = await prisma.contentPost.findUniqueOrThrow({ where: { id: postId } });
+  const business = await loadBiz(post.businessId);
+  if (!hasAds(business)) return { ok: false, error: "Facebook/Instagram ads (Ads Manager) aren't in this plan." };
+  const to = await ownerTarget(business);
+  if (!to) return { ok: false, error: "No owner WhatsApp number to confirm the ad with." };
+  const video = post.mediaKind === "AI_VIDEO";
+  const pin = business.brandLat != null && business.brandLng != null ? { lat: business.brandLat, lng: business.brandLng, label: business.brandAddress ?? business.name } : null;
+  try {
+    await adFromPost(business.id, {
+      ownerPhone: waDigits(to), text: captionFor("FACEBOOK", { body: post.body, hashtags: post.hashtags, ctaUrl: null }).slice(0, 3000), headline: post.title || null, offer: post.title || null,
+      imageUrl: video ? post.thumbUrl : post.mediaUrl, videoUrl: video ? post.mediaUrl : null, dailyBudget: p.dailyBudget, area: p.area, location: pin,
+    });
+    await prisma.ownerChat.upsert({ where: { businessId: business.id }, create: { businessId: business.id, phone: waDigits(to), adsUntil: new Date(Date.now() + 2 * 60 * 60 * 1000) }, update: { adsUntil: new Date(Date.now() + 2 * 60 * 60 * 1000) } });
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof AdsError ? err.message : "Ads Manager didn't answer." };
+  }
 }
 
 /**
@@ -412,7 +560,8 @@ async function makePost(ctx: OwnerCtx, intent: Extract<Intent, { kind: "google_p
 async function askGmbMissing(ctx: OwnerCtx, intent: Extract<Intent, { kind: "google_post" }>, lang: OwnerLang) {
   const { business, now } = ctx;
   await prisma.ownerChat.update({ where: { businessId: business.id }, data: { pendingPost: JSON.stringify(intent), pendingPostAt: now } });
-  await reply(ctx, gmbMissingText(lang, liveTools(business).includes("GMB")), { buttons: gmbMissingButtons(lang) });
+  const hint = say(lang, "\n\n(Facebook / Instagram jodne ke liye \"connections\" likhiye.)", "\n\n(To connect Facebook / Instagram, write \"connections\".)");
+  await reply(ctx, gmbMissingText(lang, liveTools(business).includes("GMB")) + hint, { buttons: gmbMissingButtons(lang) });
 }
 
 /** The owner's answer to the Google-not-connected question (button or "haan"/"na"). true = handled. */
@@ -426,6 +575,68 @@ async function answerGmbMissing(ctx: OwnerCtx, yes: boolean, lang: OwnerLang) {
   const intent = json<Extract<Intent, { kind: "google_post" }>>(chat!.pendingPost!);
   await makePost(ctx, { ...intent, poster: true }, lang, { posterOnly: true });
   return true;
+}
+
+/** The owner's latest video (this batch, at most an hour old), for an AI video made from it. */
+async function ownerVideo(businessId: string, now: Date) {
+  const chat = await prisma.ownerChat.findUnique({ where: { businessId } });
+  const since = new Date(Math.max(now.getTime() - PHOTO_TTL_MS, chat?.photosSince?.getTime() ?? 0));
+  return prisma.offerMedia.findFirst({ where: { businessId, fromOwnerChat: true, kind: "VIDEO", createdAt: { gt: since } }, orderBy: { createdAt: "desc" }, select: { id: true } });
+}
+
+/** "post banao: …" / "video banao: …" → AI Video Studio, with the brand kit and the owner's photos / video. */
+async function makeStudioPost(ctx: OwnerCtx, media: "AI_PHOTO" | "AI_VIDEO", brief: string, lang: OwnerLang) {
+  const { business, now } = ctx;
+  const { conns, studio } = await socialSetup(business);
+  if (!studio) {
+    await reply(ctx, media === "AI_VIDEO"
+      ? say(lang, "AI Video Studio aapke package mein nahi hai (ya abhi setup nahi hua). Tab tak poster bana sakta hoon: \"poster banao: …\".", "AI Video Studio isn't in your package (or isn't set up yet). I can make a poster meanwhile: \"make a poster: …\".")
+      : say(lang, "AI Video Studio aapke package mein nahi hai, isliye poster bana raha hoon.", "AI Video Studio isn't in your package, so I'm making a poster instead."));
+    if (media === "AI_PHOTO") await makePost(ctx, { kind: "google_post", brief, poster: true, offer: /\b(offer|discount|off)\b|%/i.test(brief) }, lang);
+    return;
+  }
+  const wish = channelWish(ctx.text);
+  const channels = pickChannels(conns.channels, wish);
+  const missing = missingWished(conns.channels, wish);
+  const photos = await photoBatch(business.id, now);
+  const video = media === "AI_VIDEO" ? await ownerVideo(business.id, now) : null;
+  await reply(ctx, studioStartedText(lang, media, photos.length, !!video) + (missing.length ? say(lang, `\n⚠️ ${missing.join(", ")} abhi juda nahi hai ("connections" likhiye).`, `\n⚠️ ${missing.join(", ")} isn't connected yet (write "connections").`) : ""));
+  try {
+    await startStudioPost({ business, kind: media, brief, photoIds: photos.map((ph) => ph.id), videoMediaId: video?.id ?? null, channels, source: "WHATSAPP", ownerPhone: ctx.from });
+    if (photos.length || video) await clearPhotos(business.id, now);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    await logEvent({ businessId: business.id, source: "SOCIAL", level: "ERROR", message: "Owner assistant: AI Video Studio job failed to start", meta: { error: msg } });
+    await reply(ctx, say(lang, `⚠️ AI Studio shuru nahi ho paaya: ${msg.slice(0, 160)}. "poster banao: ${brief.slice(0, 40)}" likh ke poster bana sakte hain.`, `⚠️ AI Studio couldn't start: ${msg.slice(0, 160)}. Write "make a poster: ${brief.slice(0, 40)}" for a poster instead.`));
+  }
+}
+
+/** "connections": what's connected, and a link to connect Facebook + Instagram. */
+async function showConnections(ctx: OwnerCtx, lang: OwnerLang) {
+  const { conns } = await socialSetup(ctx.business);
+  const needMeta = !conns.facebook.connected || !conns.instagram.connected || !!conns.error;
+  const url = needMeta && metaLoginConfigured() ? connectPageUrl(await signConnect({ b: ctx.business.id, by: "owner:whatsapp", ret: "whatsapp" })) : null;
+  await reply(ctx, connectionsText(lang, conns, url));
+}
+
+/** "address: …", "website: …", "phone: …", "maps: <link>", "tagline: …" from the owner. */
+async function setBrand(ctx: OwnerCtx, intent: Extract<Intent, { kind: "set_brand" }>, lang: OwnerLang) {
+  const v = intent.value.trim();
+  const data: Record<string, string | number | null> = {};
+  if (intent.field === "address") data.brandAddress = v.slice(0, 200);
+  if (intent.field === "phone") data.brandPhone = v.slice(0, 30);
+  if (intent.field === "website") data.brandWebsite = v.replace(/^https?:\/\//i, "").replace(/\/$/, "").slice(0, 120);
+  if (intent.field === "tagline") data.brandTagline = v.slice(0, 120);
+  if (intent.field === "maps") {
+    const pin = latLngFromMapsUrl(v);
+    data.brandMapsUrl = v.slice(0, 500);
+    data.brandLat = pin?.lat ?? null;
+    data.brandLng = pin?.lng ?? null;
+  }
+  await prisma.business.update({ where: { id: ctx.business.id }, data });
+  const label = { address: "Address", phone: "Phone", website: "Website", tagline: "Tagline", maps: "Google Maps location" }[intent.field];
+  const pinNote = intent.field === "maps" && data.brandLat == null ? say(lang, " (link se location pin nahi mila; Google Maps mein \"Share\" wala link bhejiye)", " (couldn't read a pin from that link; send the Google Maps \"Share\" link)") : "";
+  await reply(ctx, say(lang, `✅ ${label} save ho gaya${pinNote}. Naye posters, AI posts aur videos pe lagega.`, `✅ ${label} saved${pinNote}. New posters, AI posts and videos will use it.`));
 }
 
 async function makeOffer(ctx: OwnerCtx, intent: Extract<Intent, { kind: "create_offer" }>, lang: OwnerLang) {
@@ -445,7 +656,7 @@ async function makeOffer(ctx: OwnerCtx, intent: Extract<Intent, { kind: "create_
   await presentAsk(business, ctx.location, ctx.from, ask, lang, now);
 }
 
-async function adFromLastPost(ctx: OwnerCtx, dailyBudget: number | null, lang: OwnerLang) {
+async function adFromLastPost(ctx: OwnerCtx, dailyBudget: number | null, lang: OwnerLang, area: string | null = null) {
   const { business, now } = ctx;
   if (!hasAds(business)) {
     await reply(ctx, say(lang, "Facebook/Instagram ads (Ads Manager) aapke package mein nahi hai. Wayne E Solutions team se baat karein.", "Facebook/Instagram ads (Ads Manager) aren't in your package. Talk to the Wayne E Solutions team."));
@@ -462,9 +673,13 @@ async function adFromLastPost(ctx: OwnerCtx, dailyBudget: number | null, lang: O
   const p = json<PostAskPayload>(latest.payload);
   const poster = p.posterId ? await prisma.poster.findUnique({ where: { id: p.posterId } }) : null;
   try {
+    const video = p.mediaKind === "AI_VIDEO";
+    const pin = business.brandLat != null && business.brandLng != null ? { lat: business.brandLat, lng: business.brandLng, label: business.brandAddress ?? business.name } : null;
     await adFromPost(business.id, {
       ownerPhone: ctx.from, text: p.body.slice(0, 3000), headline: poster?.headline ?? p.title, offer: poster?.badge ? `${poster.badge} — ${poster.headline}` : p.title,
-      imageUrl: p.posterUrl, dailyBudget,
+      imageUrl: video ? p.thumbUrl ?? null : p.mediaUrl ?? p.posterUrl, videoUrl: video ? p.mediaUrl ?? null : null, dailyBudget,
+      // So Ads Manager doesn't ask again: the area the owner named (Ads Manager geocodes it), and the business's own pin as the fallback.
+      area: area ?? null, location: pin,
     });
     // Ads Manager now asks its questions on this chat; the owner's answers go to it.
     await prisma.ownerChat.update({ where: { businessId: business.id }, data: { adsUntil: new Date(now.getTime() + 2 * 60 * 60 * 1000) } });
@@ -483,6 +698,12 @@ async function startAdChat(ctx: OwnerCtx, lang: OwnerLang) {
   }
   await prisma.ownerChat.update({ where: { businessId: business.id }, data: { adsUntil: new Date(now.getTime() + 2 * 60 * 60 * 1000) } });
   await forwardInbound("WAYNE_ADS", business.id, { from: ctx.from, text: ctx.text, id: String(ctx.raw.id ?? "") }, ctx.raw, ctx.viaLocationId);
+}
+
+/** The command list, with only what this business has. */
+async function helpFor(business: Biz, lang: OwnerLang) {
+  const { conns, studio } = await socialSetup(business);
+  return helpText(lang, { gmb: await gmbReady(business), ads: hasAds(business), studio, social: conns.channels.length > 0 });
 }
 
 // ── Numbers ───────────────────────────────────────────────────────────────
@@ -610,6 +831,36 @@ async function handleOwnerPhoto(ctx: OwnerCtx, mediaId: string | undefined, lang
   return true;
 }
 
+/** A video from the owner: kept for the next "video banao" (AI Video Studio uses it with its own sound). */
+async function handleOwnerVideo(ctx: OwnerCtx, mediaId: string | undefined, lang: OwnerLang): Promise<boolean> {
+  const { business } = ctx;
+  const sender = ownerWhatsAppSender(ctx.location, business);
+  let saved = false;
+  if (sender && mediaId) {
+    try {
+      const graph = `https://graph.facebook.com/${process.env.WHATSAPP_GRAPH_VERSION || "v21.0"}`;
+      const meta = await fetch(`${graph}/${mediaId}`, { headers: { authorization: `Bearer ${sender.accessToken}` } });
+      const info = (await meta.json().catch(() => ({}))) as { url?: string };
+      if (meta.ok && info.url) {
+        const bytes = new Uint8Array(await (await fetch(info.url, { headers: { authorization: `Bearer ${sender.accessToken}` } })).arrayBuffer());
+        const mime = sniffMime(bytes);
+        const ok = mime ? checkMedia(mime, bytes.length) : null;
+        if (mime && ok?.ok && ok.kind === "VIDEO") {
+          await prisma.offerMedia.create({ data: { businessId: business.id, kind: "VIDEO", mimeType: mime, size: bytes.length, data: Buffer.from(bytes), fromOwnerChat: true } });
+          saved = true;
+        }
+      }
+    } catch (err) {
+      await logEvent({ businessId: business.id, source: "WHATSAPP", level: "WARN", message: "Owner assistant: could not save the owner's video", meta: { error: err instanceof Error ? err.message : String(err) } });
+    }
+  }
+  if (!saved) { await reply(ctx, say(lang, "Video save nahi ho paaya (MP4, 16 MB tak bhejiye).", "Couldn't save that video (send an MP4 up to 16 MB).")); return true; }
+  const intent = ctx.text ? await classify(ctx, ctx.text) : null;
+  if (intent && intent.kind !== "unknown" && (await runIntent(ctx, intent, lang))) return true;
+  await reply(ctx, say(lang, "Video mil gaya 👍 Isse kya banaun? Likhiye: \"video banao: <kya dikhana hai>\" (logo, text aur music ke saath Reel banegi).", "Got the video 👍 What should I make? Write: \"make a video: <what to show>\" (a Reel with your logo, text and music)."));
+  return true;
+}
+
 // ── The router ────────────────────────────────────────────────────────────
 
 async function classify(ctx: OwnerCtx, text: string): Promise<Intent> {
@@ -624,7 +875,7 @@ async function runIntent(ctx: OwnerCtx, intent: Intent, lang: OwnerLang): Promis
   const { business, now } = ctx;
   switch (intent.kind) {
     case "help":
-      await reply(ctx, helpText(lang, { gmb: await gmbReady(business), ads: hasAds(business) }));
+      await reply(ctx, await helpFor(business, lang));
       return true;
     case "stats": {
       const s = await getSettings(business);
@@ -632,11 +883,18 @@ async function runIntent(ctx: OwnerCtx, intent: Intent, lang: OwnerLang): Promis
       return true;
     }
     case "create_offer": await makeOffer(ctx, intent, lang); return true;
-    case "google_post":
-      if (wantsGoogle(ctx.text) && !(await gmbReady(business))) await askGmbMissing(ctx, intent, lang);
+    case "google_post": {
+      const { conns, studio } = await socialSetup(business);
+      // "post banao" / "photo banao" → AI Video Studio's designed post; "poster banao" (or no Studio) → our poster.
+      if (studio && intent.poster && !/\bposter\b/i.test(ctx.text ?? "")) { await makeStudioPost(ctx, "AI_PHOTO", intent.brief, lang); return true; }
+      if (wantsGoogle(ctx.text) && !conns.channels.length) await askGmbMissing(ctx, intent, lang);
       else await makePost(ctx, intent, lang);
       return true;
-    case "ad_from_post": await adFromLastPost(ctx, intent.dailyBudget, lang); return true;
+    }
+    case "make_media": await makeStudioPost(ctx, intent.media, intent.brief, lang); return true;
+    case "connections": await showConnections(ctx, lang); return true;
+    case "set_brand": await setBrand(ctx, intent, lang); return true;
+    case "ad_from_post": await adFromLastPost(ctx, intent.dailyBudget, lang, intent.area ?? null); return true;
     case "create_ad": await startAdChat(ctx, lang); return true;
     case "reviews": {
       const waiting = (await pendingAsks(business.id, now)).filter((a) => a.kind === "REVIEW_REPLY");
@@ -678,7 +936,7 @@ export async function handleOwnerMessage(ctx: OwnerCtx, phase: "before-brief" | 
     if (adsLive && chat.adsUntil && chat.adsUntil > now) {
       if (isAdsEscape(text)) {
         await prisma.ownerChat.update({ where: { businessId: business.id }, data: { adsUntil: null } });
-        await reply(ctx, helpText(lang, { gmb: await gmbReady(business), ads: true }));
+        await reply(ctx, await helpFor(business, lang));
         return true;
       }
       const rule = ruleIntent(text);
@@ -695,6 +953,10 @@ export async function handleOwnerMessage(ctx: OwnerCtx, phase: "before-brief" | 
     if (type === "image" || (type === "document" && /^image\//i.test(doc?.mime_type ?? ""))) {
       const mediaId = type === "image" ? (ctx.raw.image as { id?: string } | undefined)?.id : doc?.id;
       return handleOwnerPhoto(ctx, mediaId, lang);
+    }
+    if (type === "video" || (type === "document" && /^video\//i.test(doc?.mime_type ?? ""))) {
+      const mediaId = type === "video" ? (ctx.raw.video as { id?: string } | undefined)?.id : doc?.id;
+      return handleOwnerVideo(ctx, mediaId, lang);
     }
     // Typed answer to the Google-not-connected question.
     if (chat.pendingPost && chat.pendingPostAt && now.getTime() - chat.pendingPostAt.getTime() < PENDING_POST_MS && text) {
@@ -756,7 +1018,7 @@ export async function replyNotUnderstood(ctx: OwnerCtx) {
   const head = type === "text" || type === "interactive" || type === "button"
     ? say(lang, "Ye samajh nahi aaya. Aap aise likh sakte hain:", "I didn't get that. You can write things like:")
     : say(lang, "Abhi main photos aur text messages hi samajh sakta hoon. Aap aise likh sakte hain:", "For now I understand photos and text messages. You can write things like:");
-  const help = helpText(lang, { gmb: await gmbReady(ctx.business), ads: hasAds(ctx.business) }).split("\n").slice(1).join("\n");
+  const help = (await helpFor(ctx.business, lang)).split("\n").slice(1).join("\n");
   return reply(ctx, `${head}\n${help}`);
 }
 
@@ -769,3 +1031,36 @@ export async function ownerCtxFor(
   if (!(await isOwnerPhone(business, from))) return null;
   return { business, location, from: waDigits(normalizePhone(from, business.country) ?? from), text, buttonId, raw, viaLocationId, now };
 }
+
+/**
+ * An AI photo / video the owner asked for on WhatsApp is ready (or failed):
+ * show it with Haan / Badlo / Na. A remake ("Badlo") updates the same ask.
+ */
+setStudioDoneHandler(async (post, ok) => {
+  if (post.source !== "WHATSAPP" || !post.ownerPhone) return;
+  const business = await loadBiz(post.businessId);
+  const lang = await langFor(business);
+  const loc = business.locations[0] ?? null;
+  const now = new Date();
+  const video = post.mediaKind === "AI_VIDEO";
+  if (!ok) {
+    if (post.askId) await prisma.ownerAsk.updateMany({ where: { id: post.askId, status: "PENDING" }, data: { status: "FAILED", result: post.error?.slice(0, 500) ?? null } });
+    await sendOwner(business, loc, post.ownerPhone, {
+      body: say(lang, `⚠️ AI ${video ? "video" : "post"} nahi ban paaya: ${(post.error ?? "").slice(0, 160)}. Dobara likhiye, ya "poster banao: ${post.brief.slice(0, 40)}" se poster bana sakte hain.`,
+        `⚠️ The AI ${video ? "video" : "post"} couldn't be made: ${(post.error ?? "").slice(0, 160)}. Try again, or write "make a poster: ${post.brief.slice(0, 40)}".`),
+    }, now);
+    return;
+  }
+  const base = payloadFor(post);
+  const existing = post.askId ? await prisma.ownerAsk.findUnique({ where: { id: post.askId } }) : null;
+  let ask: OwnerAsk;
+  if (existing && existing.status === "PENDING") {
+    const prev = json<PostAskPayload>(existing.payload);
+    ask = await prisma.ownerAsk.update({ where: { id: existing.id }, data: { payload: JSON.stringify({ ...base, missing: prev.missing, version: (prev.version ?? 1) + 1 }), expiresAt: new Date(now.getTime() + ASK_TTL_MS) } });
+  } else {
+    ({ ask } = await createAsk(business.id, "GOOGLE_POST", base, now));
+    await prisma.contentPost.update({ where: { id: post.id }, data: { askId: ask.id } });
+  }
+  await prisma.ownerChat.updateMany({ where: { businessId: business.id }, data: { lastPostAskId: ask.id } });
+  await presentAsk(business, loc, post.ownerPhone, ask, lang, now);
+});
