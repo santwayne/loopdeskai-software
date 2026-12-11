@@ -8,6 +8,7 @@ import { DAY, getSettings, isoWeek, localParts, money } from "@/lib/growth/setti
 import { ACTION_LABEL, ACTION_LABEL_HI, type ActionType } from "@/lib/growth/types";
 import { ownerWhatsAppSender, sendOwnerWhatsApp } from "@/lib/whatsapp-send";
 import type { WaTemplateKey } from "@/lib/whatsapp-templates";
+import { SKIP_ALL_NOTE, acceptPromotion, followUpForOwner, isAutoReply, weeklyLearningLine } from "@/lib/growth/learning";
 
 /**
  * The owner's side of the loop, over SMS (Canada) or WhatsApp (India —
@@ -204,16 +205,29 @@ export async function handleOwnerReply(location: Location & { business: Business
   const owner = ownerPhoneFor(s, business);
   const from = normalizePhone(fromRaw, business.country), ownerN = owner ? normalizePhone(owner, business.country) : null;
   if (!from || !ownerN || from !== ownerN) return false;
+  const lang = briefLang(business.country, s.messageLanguage);
+  // "AUTO" answers the AI operator's "may I do this by myself?" question (lib/growth/learning.ts).
+  if (isAutoReply(body)) {
+    const msg = await acceptPromotion(business.id, lang);
+    if (!msg) return false; // nothing was asked: let the normal chat handle it
+    await sendToOwner(business, s, msg);
+    return true;
+  }
   const cmd = parseOwnerReply(body);
   if (!cmd) return false;
+  const withFollowUp = async (text: string) => {
+    const extra = await followUpForOwner(business.id, lang, now).catch(() => "");
+    return extra ? `${text}\n\n${extra}` : text;
+  };
 
   const latest = await prisma.growthAction.findFirst({ where: { businessId: business.id, briefDate: { not: null } }, orderBy: { briefDate: "desc" }, select: { briefDate: true } });
   if (!latest?.briefDate) return false;
   const pending = await prisma.growthAction.findMany({ where: { businessId: business.id, briefDate: latest.briefDate, status: "PROPOSED" } });
 
   if (cmd.skip) {
-    await prisma.growthAction.updateMany({ where: { id: { in: pending.map((a) => a.id) } }, data: { status: "SKIPPED" } });
-    await sendToOwner(business, s, "OK, skipped today's suggestions. I'll check again tomorrow.");
+    // A soft no for the day, not a no to each kind (the learning step weighs it lightly).
+    await prisma.growthAction.updateMany({ where: { id: { in: pending.map((a) => a.id) } }, data: { status: "SKIPPED", error: SKIP_ALL_NOTE } });
+    await sendToOwner(business, s, await withFollowUp(lang === "hinglish" ? "Theek hai, aaj ke sujhav skip kar diye. Kal phir dekhunga." : "OK, skipped today's suggestions. I'll check again tomorrow."));
     return true;
   }
   const chosen = pending.filter((a) => cmd.approve === "ALL" || (a.briefItem != null && (cmd.approve as number[]).includes(a.briefItem)));
@@ -223,10 +237,11 @@ export async function handleOwnerReply(location: Location & { business: Business
     const r = await executeAction(a.id, now);
     if (r.status === "DONE") done++; else if (r.status === "DEFERRED") waiting++;
   }
-  const parts = [`Approved ${chosen.length} action${chosen.length === 1 ? "" : "s"}.`];
-  if (done) parts.push(`${done} done now.`);
-  if (waiting) parts.push(`${waiting} will go out in contact hours.`);
-  await sendToOwner(business, s, parts.join(" "));
+  const hi = lang === "hinglish";
+  const parts = [hi ? `${chosen.length} kaam approve ho gaye.` : `Approved ${chosen.length} action${chosen.length === 1 ? "" : "s"}.`];
+  if (done) parts.push(hi ? `${done} abhi ho gaye.` : `${done} done now.`);
+  if (waiting) parts.push(hi ? `${waiting} contact hours mein jaayenge.` : `${waiting} will go out in contact hours.`);
+  await sendToOwner(business, s, await withFollowUp(parts.join(" ")));
   return true;
 }
 
@@ -245,7 +260,8 @@ export async function sendWeeklyReport(businessId: string, now = new Date()) {
     `${name} · your week with the Growth Manager`,
     `I took ${st.done} action${st.done === 1 ? "" : "s"}${top.length ? `: ${top.join(", ")}` : ""}.`,
     st.wins ? `${st.wins} customer${st.wins === 1 ? "" : "s"} booked or came back after, about ${money(s, st.value)} in revenue influenced.` : "No bookings traced back to them yet; I'll keep going.",
-  ].join("\n");
+    await weeklyLearningLine(businessId, now).catch(() => ""),
+  ].filter(Boolean).join("\n");
   await sendToOwner(business, s, body, { templateKey: "owner_weekly", params: [name, body.split("\n").slice(1).join(" ")] });
   await prisma.growthSettings.update({ where: { businessId }, data: { lastReportWeek: week } });
   return body;

@@ -7,6 +7,7 @@ import { writeCopy, type CopyRequest } from "@/lib/growth/copy";
 import { DAY, autonomyFor, getSettings, isoWeek, localParts, money, parseJson } from "@/lib/growth/settings";
 import { HAS_REAL_PHONE } from "@/lib/instagram-shared";
 import { sectorProfile } from "@/lib/sector-profile";
+import { plannerAdjustments } from "@/lib/growth/learning";
 import { WEEKDAYS, isRestaurant, restaurantWinbackTitle, slowDayOffer, slowestWeekday } from "@/lib/restaurant";
 import {
   ACTION_LABEL, ACTION_TYPES, BASE_WIN_RATE, CONVERSION_EVENTS, CUSTOMER_CONTACT, GOAL_WEIGHT, HANDLED_EVENTS,
@@ -283,7 +284,10 @@ export async function planForBusiness(businessId: string, now = new Date(), opts
 
   const rates = await learnedWinRates(businessId, now);
   const goalW = GOAL_WEIGHT[s.goal as GrowthGoal] ?? {};
-  let cands = await findCandidates(business, s, now);
+  // What the owner taught us (lib/growth/learning.ts): kinds they approve rank higher,
+  // kinds they keep saying no to rank lower or rest for a few weeks.
+  const learned = await plannerAdjustments(businessId, s, now);
+  let cands = (await findCandidates(business, s, now)).filter((c) => !learned.cooldown.has(c.type));
 
   // Guardrails.
   const ids = [...new Set(cands.map((c) => c.customer?.id).filter(Boolean) as string[])];
@@ -299,7 +303,7 @@ export async function planForBusiness(businessId: string, now = new Date(), opts
   cands = cands.filter((c) => !taken.has(c.dedupeKey));
 
   const scored = cands
-    .map((c) => ({ c, ev: c.value * rates[c.type], prio: c.value * rates[c.type] * (goalW[c.type] ?? 1) }))
+    .map((c) => ({ c, ev: c.value * rates[c.type], prio: c.value * rates[c.type] * (goalW[c.type] ?? 1) * (learned.weights[c.type] ?? 1) }))
     .sort((a, b) => b.prio - a.prio);
 
   // One action per customer per day; respect today's cap. Customers who

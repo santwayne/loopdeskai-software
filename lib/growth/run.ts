@@ -6,6 +6,7 @@ import { ownerPhoneFor, sendDailyBrief, sendWeeklyReport } from "@/lib/growth/br
 import { getSettings, inBriefWindow, localParts, ownerTimezone } from "@/lib/growth/settings";
 import { logEvent } from "@/lib/logger";
 import { growthAllowed } from "@/lib/growth/access";
+import { reflect } from "@/lib/growth/learning";
 
 /**
  * One tick of the loop for one business (the hourly cron calls this):
@@ -36,6 +37,13 @@ export async function tick(businessId: string, now = new Date()) {
   const out: Record<string, unknown> = { businessId };
   if (inBriefWindow(hour, s.briefHour) && s.lastPlanDate !== date) {
     await runSegmentationForBusiness(businessId);
+    // LEARN first (owner decisions + how the automatic actions went), then plan with it.
+    try {
+      const learned = await reflect(businessId, now);
+      if (!learned.skipped && learned.changes.length) out.learned = learned.changes;
+    } catch (err) {
+      await logEvent({ businessId, source: "GROWTH", level: "WARN", message: "AI operator learning step failed; planning without it", meta: { error: err instanceof Error ? err.message : String(err) } });
+    }
     const plan = await planForBusiness(businessId, now);
     out.planned = plan.created.length;
     const brief = await sendDailyBrief(businessId, now);
