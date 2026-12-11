@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import sharp from "sharp";
 import { prisma } from "@/lib/prisma";
 import { BRAND_THEME, POSTER_MAX_PHOTOS, THEMES, brandKit, parsePhotoIds, type PosterTheme } from "@/lib/owner-assistant/poster";
 import { imageSize, parseFocus } from "@/lib/owner-assistant/image";
@@ -16,7 +17,7 @@ async function loadPhoto(id: string, businessId: string): Promise<Photo | null> 
 }
 
 /**
- * GET /api/media/posters/:id.png — a poster the owner's WhatsApp assistant
+ * GET /api/media/posters/:id.png (or .jpg: Instagram takes JPEG only) — a poster the owner's WhatsApp assistant
  * designed (lib/owner-assistant/poster.ts). Public on purpose: Google (post
  * photo) and Facebook (ad image) download it from here. The id is a random
  * cuid, so posters can't be listed.
@@ -27,7 +28,8 @@ async function loadPhoto(id: string, businessId: string): Promise<Photo | null> 
  * a face. Colours and contact line come from the brand kit.
  */
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
-  const id = params.id.replace(/\.png$/i, "");
+  const jpeg = /\.jpe?g$/i.test(params.id);
+  const id = params.id.replace(/\.(png|jpe?g)$/i, "");
   if (!/^[a-z0-9]{10,40}$/i.test(id)) return new NextResponse("Not found", { status: 404 });
   const p = await prisma.poster.findUnique({
     where: { id },
@@ -47,7 +49,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     headline: p.headline, subline: p.subline, badge: p.badge, footer: p.footer,
   });
   const png = await img.arrayBuffer();
-  return new NextResponse(png, {
-    headers: { "content-type": "image/png", "content-length": String(png.byteLength), "cache-control": "public, max-age=604800, immutable", "x-content-type-options": "nosniff" },
+  const body = jpeg ? await sharp(Buffer.from(png)).flatten({ background: "#ffffff" }).jpeg({ quality: 90, mozjpeg: true }).toBuffer() : Buffer.from(png);
+  return new NextResponse(new Uint8Array(body), {
+    headers: { "content-type": jpeg ? "image/jpeg" : "image/png", "content-length": String(body.byteLength), "cache-control": "public, max-age=604800, immutable", "x-content-type-options": "nosniff" },
   });
 }

@@ -7,8 +7,10 @@ import { prisma } from "@/lib/prisma";
  * customers see it anyway. The id is a random cuid, so files can't be listed.
  */
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
-  if (!/^[a-z0-9]{10,40}$/i.test(params.id)) return new NextResponse("Not found", { status: 404 });
-  const m = await prisma.offerMedia.findUnique({ where: { id: params.id }, select: { mimeType: true, size: true, data: true } });
+  // ".jpg" / ".mp4" endings are allowed (some channels look at the URL's ending).
+  const id = params.id.replace(/\.(jpe?g|png|mp4)$/i, "");
+  if (!/^[a-z0-9]{10,40}$/i.test(id)) return new NextResponse("Not found", { status: 404 });
+  const m = await prisma.offerMedia.findUnique({ where: { id }, select: { mimeType: true, size: true, data: true } });
   if (!m) return new NextResponse("Not found", { status: 404 });
   return new NextResponse(new Uint8Array(m.data), {
     headers: {

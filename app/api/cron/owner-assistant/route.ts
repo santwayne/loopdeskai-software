@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { expireOwnerAsks, sendNewReviewAsks } from "@/lib/owner-assistant/reviews";
+import { driveAllStudioPosts } from "@/lib/social/posts";
+import "@/lib/owner-assistant/assistant";
 
 // Every 15 minutes: new Google reviews → the owner on WhatsApp with the AI's
 // reply (Haan to post), and asks nobody answered in 48 hours expire.
@@ -11,7 +13,9 @@ async function handle(req: NextRequest) {
   const now = new Date();
   const expired = await expireOwnerAsks(now);
   const reviews = await sendNewReviewAsks(now);
-  return NextResponse.json({ expired, reviews });
+  // Backup for AI posts in the Studio (the /api/cron/content job runs more often).
+  const studio = await driveAllStudioPosts().catch(() => ({}));
+  return NextResponse.json({ expired, reviews, studio });
 }
 
 export const GET = handle;

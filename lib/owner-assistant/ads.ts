@@ -5,7 +5,9 @@ import { signHubToken, toolSecret, toolUrl } from "@/lib/hub/tokens";
  * backend/src/hub/routes.js). Same hub secret as provisioning (HUB_SECRET_WAYNE_ADS).
  *
  *   POST {WAYNE_ADS_API_URL}/api/hub/ads/from-post   purpose "ads-from-post"
- *        { ownerPhone, text, headline, offer, imageUrl, dailyBudget } → { ok, draftId, asked }
+ *        { ownerPhone, text, headline, offer, imageUrl, videoUrl, dailyBudget, area, location } → { ok, draftId, asked }
+ *        area / location (Dec 2026): the area the owner named ("Model Town") or the
+ *        business's own pin, so Ads Manager doesn't ask for the location again.
  *        Ads Manager then chats with the owner itself (through our number):
  *        lead type, location pin, preview, "Haan" to launch.
  *   GET  {WAYNE_ADS_API_URL}/api/hub/ads/summary?days=7  purpose "ads-summary"
@@ -36,5 +38,8 @@ export type AdsSummary = { days: number; spend: number; leads: number; cpl: numb
 
 export const adsSummary = (businessId: string, days = 7) => adsCall<AdsSummary>(businessId, "ads-summary", `/api/hub/ads/summary?days=${days}`);
 
-export const adFromPost = (businessId: string, p: { ownerPhone: string; text: string; headline?: string | null; offer?: string | null; imageUrl?: string | null; dailyBudget?: number | null }) =>
+export const adFromPost = (businessId: string, p: {
+  ownerPhone: string; text: string; headline?: string | null; offer?: string | null; imageUrl?: string | null; videoUrl?: string | null; dailyBudget?: number | null;
+  area?: string | null; location?: { lat: number; lng: number; label?: string | null } | null;
+}) =>
   adsCall<{ ok: boolean; draftId: string; asked: string | null }>(businessId, "ads-from-post", "/api/hub/ads/from-post", p);

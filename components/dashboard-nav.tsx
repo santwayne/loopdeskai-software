@@ -11,6 +11,7 @@ const LINKS = [
   { href: "/dashboard/growth", label: "Growth AI", ownerOnly: true },
   { href: "/dashboard/customers", label: "Customers" },
   { href: "/dashboard/offers", label: "Offers" },
+  { href: "/dashboard/posts", label: "Posts" },
   { href: "/dashboard/counter", label: "Counter" },
   { href: "/dashboard/delivery", label: "Delivery", delivery: true },
   { href: "/dashboard/table-orders", label: "Table orders", tableOrders: true },

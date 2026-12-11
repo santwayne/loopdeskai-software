@@ -129,6 +129,34 @@ model Business {
   brandWebsite   String?
   /// Instagram handle without @.
   brandInstagram String?
+  /// Shown on posters / AI posts and used for ads ("Model Town, Ludhiana"). Null = the first outlet's address.
+  brandAddress   String?
+  /// One short line about the business ("Wedding photography since 2012").
+  brandTagline   String?
+  /// Google Maps link of the business; lat/lng are read from it (ad location pin).
+  brandMapsUrl   String?
+  brandLat       Float?
+  brandLng       Float?
+
+  // ── Social posting (Dec 2026): approved posts go to the Facebook Page and
+  // Instagram account connected here (lib/social/). Connected with Facebook
+  // Login (Dashboard home → Connections) or, by our team, with a Page token.
+  /// Facebook Page id and name.
+  fbPageId        String?
+  fbPageName      String?
+  /// Page access token (never sent to the browser). From a long-lived user token it does not expire.
+  fbPageToken     String?
+  /// Instagram professional account linked to that Page (publishing id) and its @username.
+  igUserId        String?
+  igUsername      String?
+  metaConnectedAt DateTime?
+  /// Last publishing / token problem, shown on the Connections card until fixed.
+  metaError       String?
+  /// A manager's post waits for the owner's Haan on WhatsApp (off = managers publish straight away).
+  managerPostsNeedOwner Boolean @default(false)
+  /// The logo last copied to AI Video Studio's brand kit (OfferMedia id → Studio URL), so it is uploaded once.
+  studioLogoMediaId String?
+  studioLogoUrl     String?
   /// FrontDeskPlan: ANSWER | ANSWER_RETURN | GROW (null = not a Front Desk client).
   frontDeskPlan     String?
   /// Included outgoing SMS segments per calendar month (null = no limit set).
@@ -257,6 +285,7 @@ model Business {
   ownerAsks      OwnerAsk[]
   ownerChat      OwnerChat?
   posters        Poster[]
+  contentPosts   ContentPost[]
   deliveryOrders DeliveryOrder[]
   tableMenuCategories TableMenuCategory[]
   tableMenuItems      TableMenuItem[]
@@ -1162,7 +1191,7 @@ model OwnerAsk {
   business   Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
   /// Short number the owner can type back ("haan 3"). Unique per business.
   no         Int
-  /// Kind: REVIEW_REPLY | GOOGLE_POST | OFFER
+  /// Kind: REVIEW_REPLY | GOOGLE_POST (any post: poster, AI photo or AI video → Google / Facebook / Instagram) | OFFER
   kind       String
   /// Status: PENDING | DONE | REJECTED | EXPIRED | FAILED
   status     String    @default("PENDING")
@@ -1417,4 +1446,61 @@ model TableOrder {
   @@index([locationId, status, createdAt])
   @@index([locationId, posState])
   @@index([tableId, createdAt])
+}
+
+/// One post for the business's channels (Dec 2026): a poster, an AI photo or
+/// an AI video, its caption, and where it goes (Google, Facebook, Instagram).
+/// Made from the owner's WhatsApp ("video banao …") or by a manager on
+/// Dashboard → Posts; published only after the owner's Haan (WhatsApp) or a
+/// manager's Publish. lib/social/posts.ts
+model ContentPost {
+  id          String    @id @default(cuid())
+  businessId  String
+  business    Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  /// Source: WHATSAPP | DESK
+  source      String
+  /// Who made it on the desk (User id); null = the owner on WhatsApp.
+  createdById String?
+  /// What the owner / manager asked for, in their words.
+  brief       String
+  /// MediaKind: POSTER (our design) | AI_PHOTO | AI_VIDEO (AI Video Studio) | NONE (text only)
+  mediaKind   String
+  posterId    String?
+  /// AI Video Studio ad id (kind post / video).
+  studioAdId  String?
+  /// Where the Studio is: WRITING → RENDERING → DONE (DONE = files copied here). Null for posters.
+  studioStep  String?
+  /// "Badlo" on an AI photo / video: the change asked for, sent to the Studio with the remake.
+  remakeNote  String?
+  /// Public https URL of the finished picture (JPEG) or video (MP4) the channels download.
+  mediaUrl    String?
+  /// A picture for a video (Google posts take photos only; previews).
+  thumbUrl    String?
+  title       String    @default("")
+  /// The caption / post text.
+  body        String    @default("")
+  hashtags    String    @default("")
+  /// update | offer (Google post type)
+  postType    String    @default("update")
+  ctaUrl      String?
+  /// Comma list of channels to publish to: GOOGLE,FACEBOOK,INSTAGRAM
+  channels    String    @default("")
+  /// Status: MAKING | READY (waiting for OK) | PUBLISHING | PUBLISHED | PARTIAL | FAILED | REJECTED
+  status      String    @default("MAKING")
+  /// JSON per channel: {"FACEBOOK":{"ok":true,"id":"…","url":"…"},"INSTAGRAM":{"ok":false,"error":"…"}}
+  results     String    @default("{}")
+  /// Why it could not be made / published (plain words).
+  error       String?
+  /// The owner's WhatsApp ask for it (Haan / Badlo / Na), when there is one.
+  askId       String?
+  /// The owner's chat number it came from, to send the preview back when it's ready.
+  ownerPhone  String?
+  approvedBy  String?
+  approvedAt  DateTime?
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([businessId, createdAt])
+  @@index([status, updatedAt])
 }

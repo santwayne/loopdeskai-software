@@ -4,6 +4,7 @@
  */
 import type { Segment } from "@/lib/types";
 import { say, type OwnerLang } from "@/lib/owner-assistant/intent";
+import { CHANNEL_LABEL, channelWords, type Channel } from "@/lib/social/channels";
 
 export type ReviewAskPayload = { reviewId: string; reviewer: string | null; stars: number | null; comment: string; reply: string };
 export type PostAskPayload = {
@@ -15,7 +16,22 @@ export type PostAskPayload = {
   photosSent?: number; photosUsed?: number;
   /** "640×480" when a photo is too small for a sharp poster. */
   lowRes?: string | null;
+  // ── Social posting (Dec 2026). Old asks have none of these: Google only. ──
+  /** The ContentPost behind this ask (lib/social/posts.ts). */
+  contentPostId?: string;
+  /** Where it goes on Haan. */
+  channels?: Channel[];
+  /** Channels the owner asked for that aren't connected yet. */
+  missing?: Channel[];
+  mediaKind?: "POSTER" | "AI_PHOTO" | "AI_VIDEO" | "NONE";
+  /** The finished picture (JPEG) or video (MP4). */
+  mediaUrl?: string | null;
+  thumbUrl?: string | null;
+  hashtags?: string;
 };
+
+/** Where an ask's post goes (old asks: Google if toGoogle). */
+export const askChannels = (p: Pick<PostAskPayload, "channels" | "toGoogle">): Channel[] => p.channels ?? (p.toGoogle ? ["GOOGLE"] : []);
 export type OfferAskPayload = { brief: string; title: string; message: string; discountPercent: number | null; freebie: boolean; segments: Segment[]; audience: number; photoId: string | null };
 
 export const ASK_KINDS = ["REVIEW_REPLY", "GOOGLE_POST", "OFFER"] as const;
@@ -60,6 +76,7 @@ export function lowResLine(lang: OwnerLang, size: string) {
 }
 
 export function postAskText(lang: OwnerLang, no: number, p: PostAskPayload) {
+  if (p.channels) return socialAskText(lang, no, p);
   const sent = p.photosSent ?? 0, used = p.photosUsed ?? 0;
   return [
     p.toGoogle ? say(lang, `*Google post ready hai* ${askNo(lang, no, p.version)}`, `*Your Google post is ready* ${askNo(lang, no, p.version)}`) : say(lang, `*Poster ready hai* ${askNo(lang, no, p.version)}`, `*Your poster is ready* ${askNo(lang, no, p.version)}`),
@@ -73,6 +90,68 @@ export function postAskText(lang: OwnerLang, no: number, p: PostAskPayload) {
       ? say(lang, "Haan = Google pe post (poster ke saath). Badlo = jo badalna ho likhiye (jaise \"blue colour\", \"20% likho\"). Na = cancel.", "Yes = post on Google (with the poster). Change = tell me what to change (e.g. \"blue colours\"). No = cancel.")
       : say(lang, "Haan = poster save ho jaayega, phir ise ad ya offer mein use kar sakte hain. Google pe kuch post *nahi* hoga. Badlo = jo badalna ho likhiye. Na = cancel.", "Yes = the poster is saved for an ad or offer. Nothing is posted on Google. Change = tell me what to change. No = cancel."),
   ].join("\n");
+}
+
+/** A post for Google / Facebook / Instagram (poster, AI photo or AI video), shown before it goes anywhere. */
+function socialAskText(lang: OwnerLang, no: number, p: PostAskPayload) {
+  const cs = p.channels ?? [];
+  const sent = p.photosSent ?? 0, used = p.photosUsed ?? 0;
+  const what = p.mediaKind === "AI_VIDEO" ? say(lang, "Video", "Your video") : cs.length ? say(lang, "Post", "Your post") : say(lang, "Poster", "Your poster");
+  const head = cs.length === 1 && cs[0] === "GOOGLE" && p.mediaKind !== "AI_VIDEO"
+    ? say(lang, `*Google post ready hai* ${askNo(lang, no, p.version)}`, `*Your Google post is ready* ${askNo(lang, no, p.version)}`)
+    : say(lang, `*${what} ready hai* ${askNo(lang, no, p.version)}`, `*${what} is ready* ${askNo(lang, no, p.version)}`);
+  const tags = (p.hashtags ?? "").trim();
+  return [
+    head,
+    ...(p.mediaKind === "POSTER" && sent > used && used ? [say(lang, `Aapki ${sent} photos mein se ${used} poster pe lagi hain (ek poster pe 2 tak aati hain).`, `${used} of your ${sent} photos are on the poster (it fits up to 2).`)] : []),
+    ...(p.lowRes ? [lowResLine(lang, p.lowRes)] : []),
+    "",
+    ...(p.title ? [`*${p.title}*`] : []),
+    p.body,
+    ...(tags ? ["", tags] : []),
+    "",
+    cs.length
+      ? say(lang, `📍 Kahan jaayega: ${channelWords(cs, "hinglish")}`, `📍 Goes to: ${channelWords(cs, "en")}`)
+      : say(lang, "📍 Abhi koi channel (Google / Facebook / Instagram) juda nahi hai, isliye sirf save hoga.", "📍 No channel (Google / Facebook / Instagram) is connected yet, so it will only be saved."),
+    ...(p.missing?.length ? [say(lang, `⚠️ ${channelWords(p.missing, "hinglish")} abhi juda nahi hai. Jodne ke liye "connections" likhiye.`, `⚠️ ${channelWords(p.missing, "en")} isn't connected yet. Write "connections" to connect it.`)] : []),
+    "",
+    cs.length
+      ? say(lang, `Haan = ${channelWords(cs, "hinglish")} pe post. Badlo = jo badalna ho likhiye (jaise "chhota likho", "sirf Instagram pe"). Na = cancel.`, `Yes = post on ${channelWords(cs, "en")}. Change = tell me what to change (e.g. "shorter", "only Instagram"). No = cancel.`)
+      : say(lang, "Haan = save ho jaayega, phir ise ad ya offer mein use kar sakte hain. Badlo = jo badalna ho likhiye. Na = cancel.", "Yes = it's saved for an ad or offer. Change = tell me what to change. No = cancel."),
+  ].join("\n");
+}
+
+/** After Haan on a post: it's on its way (Instagram videos take a few minutes). */
+export function publishingText(lang: OwnerLang, no: number, cs: Channel[], video: boolean) {
+  if (!cs.length) return say(lang, `✅ #${no}: save ho gaya.`, `✅ #${no}: saved.`);
+  return say(lang,
+    `⏳ #${no}: ${channelWords(cs, "hinglish")} pe post ho raha hai…${video && cs.includes("INSTAGRAM") ? " Instagram video mein 2–5 minute lagte hain." : ""} Ho jaate hi bataunga.`,
+    `⏳ #${no}: posting on ${channelWords(cs, "en")}…${video && cs.includes("INSTAGRAM") ? " Instagram videos take 2–5 minutes." : ""} I'll tell you when it's done.`);
+}
+
+/** The outcome per channel, with links. */
+export function publishResultText(lang: OwnerLang, no: number, cs: Channel[], results: Partial<Record<Channel, { ok: boolean; url?: string | null; error?: string }>>) {
+  const ok = cs.filter((c) => results[c]?.ok);
+  const bad = cs.filter((c) => !results[c]?.ok);
+  const lines = [
+    ok.length === cs.length
+      ? say(lang, `✅ #${no}: post live ho gaya — ${channelWords(ok, "hinglish")}.`, `✅ #${no}: your post is live on ${channelWords(ok, "en")}.`)
+      : ok.length
+        ? say(lang, `⚠️ #${no}: ${channelWords(ok, "hinglish")} pe live, lekin ${channelWords(bad, "hinglish")} pe nahi gaya.`, `⚠️ #${no}: live on ${channelWords(ok, "en")}, but not on ${channelWords(bad, "en")}.`)
+        : say(lang, `⚠️ #${no}: post kahin nahi gaya.`, `⚠️ #${no}: the post didn't go anywhere.`),
+    ...ok.filter((c) => results[c]?.url).map((c) => `${CHANNEL_LABEL[c]}: ${results[c]!.url}`),
+    ...bad.map((c) => `${CHANNEL_LABEL[c]}: ${(results[c]?.error ?? say(lang, "pata nahi kyun", "unknown reason")).slice(0, 160)}`),
+  ];
+  if (bad.length) lines.push(say(lang, `Dobara try karne ke liye "haan ${no}" likhiye (sirf jo reh gaye wahi jaayenge), ya dashboard → Posts.`, `To retry, write "yes ${no}" (only the missing ones go), or dashboard → Posts.`));
+  return lines.join("\n");
+}
+
+/** "Bana raha hoon" for AI Video Studio. */
+export function studioStartedText(lang: OwnerLang, media: "AI_PHOTO" | "AI_VIDEO", photos: number, ownVideo: boolean) {
+  const uses = ownVideo ? say(lang, " Aapki video use ho rahi hai.", " Using your video.") : photos ? say(lang, ` Aapki ${photos} photo${photos === 1 ? "" : "s"} use ho rahi hain.`, ` Using your ${photos} photo${photos === 1 ? "" : "s"}.`) : "";
+  return media === "AI_VIDEO"
+    ? say(lang, `🎬 AI video bana raha hoon (logo, colours aur contact ke saath).${uses} Isme 3–10 minute lagte hain, ready hote hi yahin bhejunga.`, `🎬 Making your AI video (with your logo, colours and contact).${uses} It takes 3–10 minutes; I'll send it here when it's ready.`)
+    : say(lang, `🎨 AI post bana raha hoon (logo, colours aur contact ke saath).${uses} 1–3 minute lagenge, ready hote hi yahin bhejunga.`, `🎨 Making your AI post (with your logo, colours and contact).${uses} About 1–3 minutes; I'll send it here when it's ready.`);
 }
 
 /**
