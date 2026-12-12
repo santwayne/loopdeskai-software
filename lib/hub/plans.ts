@@ -13,10 +13,10 @@ import { TOOL_NAMES } from "@/lib/brand";
  * Prices: CAD are the published Front Desk prices. INR are a DRAFT — confirm
  * before taking Indian payments.
  */
-export type Tool = "REGULARS" | "WAYNERING" | "FIELD_SERVICE" | "GMB" | "VIDEO" | "KORVO" | "LOYVEXA" | "SEHAT_SAATHI" | "WAYNE_ADS";
+export type Tool = "REGULARS" | "WAYNERING" | "FIELD_SERVICE" | "GMB" | "VIDEO" | "KORVO" | "LOYVEXA" | "SEHAT_SAATHI" | "WAYNE_ADS" | "AR_SHOWROOM";
 // Order matters: set-up runs in this order, and Loyvexa needs the Korvo
 // company code, so KORVO comes before LOYVEXA (fault H5).
-export const TOOLS: Tool[] = ["REGULARS", "WAYNERING", "FIELD_SERVICE", "GMB", "VIDEO", "KORVO", "LOYVEXA", "SEHAT_SAATHI", "WAYNE_ADS"];
+export const TOOLS: Tool[] = ["REGULARS", "WAYNERING", "FIELD_SERVICE", "GMB", "VIDEO", "KORVO", "LOYVEXA", "SEHAT_SAATHI", "WAYNE_ADS", "AR_SHOWROOM"];
 /**
  * Tools that are part of Loopdesk itself, not a separate app (Nov 2026: the
  * Regulars app was merged into Loopdesk). "Regulars" in a plan or bundle now
@@ -137,6 +137,18 @@ export const TOOL_META: Record<Tool, {
     apiEnv: "WAYNE_ADS_API_URL", appEnv: "WAYNE_ADS_APP_URL", secretEnv: "HUB_SECRET_WAYNE_ADS",
     // Wayne Ads sends "/" to the owner's own business panel.
     pages: { home: "/" },
+  },
+  // AR Showroom (Dec 2026, Wayneesolutions/3d-ar-vr): 3D/AR product pages for
+  // furniture, tiles and home-goods stores, with call-back leads. The hub creates
+  // the showroom + owner login, pauses it (offline for customers) when the bundle
+  // lapses, signs the owner into its panel (/sso -> /admin), and sends the owner
+  // a WhatsApp for every new lead from the business's number (owner only).
+  // HUB_SECRET there = HUB_SECRET_AR_SHOWROOM here. API and app can be different
+  // hosts (API on EC2, viewer/panel on Vercel).
+  AR_SHOWROOM: {
+    name: "AR Showroom", blurb: "Products in 3D and AR at true size, call-back leads from every view", ownerLogin: true,
+    apiEnv: "AR_SHOWROOM_API_URL", appEnv: "AR_SHOWROOM_APP_URL", secretEnv: "HUB_SECRET_AR_SHOWROOM",
+    pages: { home: "/admin", products: "/admin/products", leads: "/admin/leads" },
   },
 };
 

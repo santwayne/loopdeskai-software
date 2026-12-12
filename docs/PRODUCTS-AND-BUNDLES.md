@@ -71,3 +71,12 @@ Facebook & Instagram ads for the business: 10-minute campaign wizard, hourly che
 - Open: "Open Ads Manager ↗" on the home screen and "Ads Manager" in the tool switcher. The owner lands in their own business panel; they never see Wayne's client list.
 - The client also appears in Wayne's agency dashboard there (`WAYNE_AGENCY_ORG_ID` on the Wayne Ads server).
 - Env: `HUB_SECRET_WAYNE_ADS` (= `HUB_SECRET` on Wayne Ads), `WAYNE_ADS_API_URL`, `WAYNE_ADS_APP_URL` (both https://admanager.wayneesolutions.com).
+
+## AR Showroom (Dec 2026)
+
+Furniture, tiles and home-goods stores show products in 3D and place them in the customer's room at true size (Android Scene Viewer, iPhone Quick Look). Every product page has a call-back form; views, AR opens and WhatsApp taps are counted. Product key `ar-showroom`, connect AUTO, tool `AR_SHOWROOM`. Repo: Wayneesolutions/3d-ar-vr (API in `ar-showroom-backend/`, viewer + owner panel at the root).
+
+- Set-up: put AR Showroom in a custom bundle. `POST {AR_SHOWROOM_API_URL}/api/hub/provision` creates the showroom (link from the business name) and the owner login, or updates them. When the bundle lapses the showroom goes offline for customers (nothing is deleted); it comes back when the bundle is paid. A pause by the Wayne team in the AR admin stays until they lift it.
+- Open: "Products ↗" and "Leads ↗" on the home screen, and "AR Showroom" in the tool switcher. The owner lands in their panel (`{AR_SHOWROOM_APP_URL}/sso` → `/admin`).
+- WhatsApp: owner only. Each new lead sends the owner a message from the business's number: plain text inside the 24-hour window, otherwise the `loopdesk_ar_lead` template. The owner's number is set in the AR panel (Settings → "Your own WhatsApp"); it must be one of the owner numbers here.
+- Env: `HUB_SECRET_AR_SHOWROOM` (= `HUB_SECRET` on the AR API), `AR_SHOWROOM_API_URL` (API), `AR_SHOWROOM_APP_URL` (viewer/panel). On the AR API: `LOOPDESK_HUB_URL` = this app's URL.

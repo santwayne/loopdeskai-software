@@ -157,6 +157,7 @@ export async function HubHome({ business, hubMessage }: { business: Business; hu
             : t === "LOYVEXA" ? [{ href: "/api/hub/open/loyvexa", label: "Open Loyvexa ↗", external: true }]
             : t === "KORVO" ? [{ href: "/api/hub/open/korvo", label: "Open Korvo ↗", external: true }]
             : t === "WAYNE_ADS" ? [{ href: "/api/hub/open/wayne-ads", label: "Open Ads Manager ↗", external: true }]
+            : t === "AR_SHOWROOM" ? [{ href: "/api/hub/open/ar-showroom?page=products", label: "Products ↗", external: true }, { href: "/api/hub/open/ar-showroom?page=leads", label: "Leads ↗", external: true }]
             : t === "SEHAT_SAATHI" ? [{ href: "/api/hub/open/sehat-saathi", label: "Open Sehat Saathi ↗", external: true }, { href: "/api/hub/open/sehat-saathi?page=flags", label: "Urgent flags ↗", external: true }]
             : [{ href: "/api/hub/open/video?page=make", label: "Make an ad ↗", external: true }, { href: "/dashboard/growth", label: "Reel ideas" }];
           const note = t === "GMB" && ready && !gmb.connected ? "Open it to connect your Google listing" : t === "WAYNERING" && ready && wr.phoneNumber ? wr.phoneNumber : TOOL_META[t].ownerLogin ? null : "Run for you by our team";
